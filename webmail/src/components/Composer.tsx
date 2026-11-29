@@ -223,8 +223,10 @@ export default function Composer({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [active]);
 
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  useEffect(() => onSubject(subject), [subject]);
+  useEffect(() => {
+    onSubject(subject);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [subject]);
 
   // Bring along the original attachments when forwarding.
   useEffect(() => {
@@ -384,7 +386,10 @@ export default function Composer({
   }
   const closeRef = useRef(close);
   closeRef.current = close;
-  useEffect(() => register(() => closeRef.current()));
+  // An effect must return nothing (or a clean-up), so the calls are wrapped in braces.
+  useEffect(() => {
+    register(() => closeRef.current());
+  });
 
   function pickSignature(id: number | null) {
     putSignature(id === null ? "" : (mySigs.find((s) => s.id === id)?.body ?? ""));
