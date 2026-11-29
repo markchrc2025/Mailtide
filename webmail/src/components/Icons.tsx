@@ -125,3 +125,6 @@ export const Card = mk('<rect x="2.5" y="5" width="19" height="14" rx="2"/><path
 export const Globe = mk('<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/>');
 export const Home = mk('<path d="M3.5 10.5 12 4l8.5 6.5V20a1 1 0 0 1-1 1h-5v-6h-5v6h-5a1 1 0 0 1-1-1z"/>');
 export const Log = mk('<path d="M6 3h9l4 4v14H6z"/><path d="M15 3v4h4M9 12h7M9 16h7M9 8h3"/>');
+// Added for the composer in the reading pane (0.6.0).
+export const Signature = mk('<path d="M3 17c3-6 5-9 6.5-8s-2 7 0 7 3-4 4.5-4 0 4 2 4 2-1 5-1"/><path d="M3 21h18"/>');
+export const Check = mk('<path d="M5 12.5l4.5 4.5L19 7.5"/>');

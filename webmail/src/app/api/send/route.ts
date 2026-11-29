@@ -11,7 +11,7 @@ import { hasDb, q } from "@/lib/db";
 
 const Addr = z.string().trim().email().max(254);
 const Body = z.object({
-  mode: z.enum(["send", "draft"]).default("send"),
+  mode: z.enum(["send", "draft", "discard"]).default("send"),
   to: z.array(Addr).max(100).default([]),
   cc: z.array(Addr).max(100).default([]),
   bcc: z.array(Addr).max(100).default([]),
@@ -42,6 +42,21 @@ export const POST = authed(async (user, req: Request) => {
   // Sending from a shared mailbox needs Send as or Full access; the reply goes out as that address.
   const box = await boxFor(user, req, "sendas");
   const shared = box.shared;
+  // Discarding a draft that was saved earlier: remove it from Drafts and stop.
+  if (b.mode === "discard") {
+    if (b.draftUid) {
+      await withImap(box, async (c) => {
+        const drafts = await folderFor(c, "drafts");
+        const lock = await c.getMailboxLock(drafts);
+        try {
+          await c.messageDelete(String(b.draftUid), { uid: true });
+        } finally {
+          lock.release();
+        }
+      });
+    }
+    return json({ ok: true, mode: b.mode });
+  }
   if (b.mode === "send" && b.to.length + b.cc.length + b.bcc.length === 0) return fail("Add at least one recipient.");
 
   const files = b.attachments.map((a) => ({ filename: a.filename, contentType: a.contentType, content: Buffer.from(a.data, "base64") }));
@@ -86,9 +101,12 @@ export const POST = authed(async (user, req: Request) => {
   }
 
   // Keep a copy in Sent (or save the draft), then tidy up.
+  // A saved draft answers with its new id, so the next save (or the send) replaces it instead of adding a copy.
+  let savedUid: number | undefined;
   await withImap(box, async (c) => {
     const target = await folderFor(c, b.mode === "send" ? "sent" : "drafts");
-    await c.append(target, raw, b.mode === "send" ? ["\\Seen"] : ["\\Seen", "\\Draft"]);
+    const put = await c.append(target, raw, b.mode === "send" ? ["\\Seen"] : ["\\Seen", "\\Draft"]);
+    if (b.mode === "draft" && put && typeof put === "object" && put.uid) savedUid = Number(put.uid);
     if (b.draftUid) {
       const drafts = await folderFor(c, "drafts");
       const lock = await c.getMailboxLock(drafts);
@@ -116,5 +134,5 @@ export const POST = authed(async (user, req: Request) => {
     ).catch(() => null);
     await q("delete from presence where mailbox = $1 and thread = $2 and member = $3", [box.email, b.threadKey, user.email]).catch(() => null);
   }
-  return json({ ok: true, mode: b.mode });
+  return json({ ok: true, mode: b.mode, draftUid: savedUid });
 });

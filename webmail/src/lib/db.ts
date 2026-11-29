@@ -72,6 +72,22 @@ create table if not exists replies (
   at timestamptz not null default now(),
   primary key (mailbox, thread)
 );
+create table if not exists signatures (
+  id bigserial primary key,
+  owner text not null,
+  mailbox text not null,
+  name text not null,
+  body text not null,
+  created_at timestamptz not null default now()
+);
+create index if not exists signatures_owner on signatures (owner, mailbox);
+create table if not exists signature_defaults (
+  owner text not null,
+  mailbox text not null,
+  for_new bigint references signatures(id) on delete set null,
+  for_reply bigint references signatures(id) on delete set null,
+  primary key (owner, mailbox)
+);
 `;
 
 export async function db() {

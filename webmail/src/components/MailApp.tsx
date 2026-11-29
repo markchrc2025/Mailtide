@@ -18,6 +18,7 @@ import {
   ChevronDown,
   ChevronRight,
   Clip,
+  Close,
   EnvelopeOpen,
   Folder as FolderIcon,
   Forward,
@@ -35,6 +36,10 @@ import {
 import { Shell } from "./Shell";
 import Reader, { forwardDraft, replyDraft } from "./Reader";
 import Composer, { type Draft, type FromOption } from "./Composer";
+import type { SignatureData, Suggestion } from "@/lib/compose";
+
+/** An email being written. Each one has a tab under the reading pane. */
+type OpenDraft = { id: number; draft: Draft; subject: string; savedUid?: number };
 
 type SharedBox = { address: string; name: string; access: "read" | "sendas" | "full"; options: { showReplying?: boolean } };
 type TeamRow = { thread: string; member: string; name: string; started_at?: string; at?: string };
@@ -58,7 +63,14 @@ export default function MailApp({ email, build }: { email: string; build: string
   const [thread, setThread] = useState<FullMessage[]>([]);
   const [messageLoading, setMessageLoading] = useState(false);
   const [checked, setChecked] = useState<Set<number>>(new Set());
-  const [draft, setDraft] = useState<Draft | null>(null);
+  const [drafts, setDrafts] = useState<OpenDraft[]>([]);
+  /** The draft in front, or null while reading. */
+  const [activeDraft, setActiveDraft] = useState<number | null>(null);
+  const draftSeq = useRef(0);
+  const closers = useRef(new Map<number, () => void>());
+  const [signatures, setSignatures] = useState<SignatureData | null>(null);
+  const [people, setPeople] = useState<Suggestion[]>([]);
+  const peopleAsked = useRef(false);
   const [toast, setToast] = useState<Toast>(null);
   const [drawer, setDrawer] = useState(false);
   const [shared, setShared] = useState<SharedBox[]>([]);
@@ -161,7 +173,8 @@ export default function MailApp({ email, build }: { email: string; build: string
   }, [mbox]);
 
   // While a reply from a shared mailbox is open, tell teammates (kept alive every 20 s).
-  const presenceKey = draft?.from && draft.threadKey ? `${draft.from}|${draft.threadKey}` : "";
+  const teamDraft = drafts.find((d) => d.draft.from && d.draft.threadKey)?.draft;
+  const presenceKey = teamDraft ? `${teamDraft.from}|${teamDraft.threadKey}` : "";
   useEffect(() => {
     if (!presenceKey) return;
     const [from, thread] = presenceKey.split("|");
@@ -192,17 +205,42 @@ export default function MailApp({ email, build }: { email: string; build: string
     { address: email, label: email },
     ...shared.filter((x) => x.access !== "read").map((x) => ({ address: x.address, label: `${x.name} <${x.address}>` })),
   ];
-  function compose(d: Draft) {
-    setDraft(sharedBox && canSend ? { ...d, from: sharedBox.address, threadKey: d.replyToUid ? selectedKey : undefined } : d);
+  /** Opens an email to write in the reading pane, with its own tab. */
+  function openComposer(d: Draft) {
+    const id = ++draftSeq.current;
+    setDrafts((ds) => [...ds, { id, draft: d, subject: d.subject ?? "", savedUid: d.draftUid }]);
+    setActiveDraft(id);
+    setDrawer(false);
+    // The people to suggest are fetched once, the first time an email is written.
+    if (!peopleAsked.current) {
+      peopleAsked.current = true;
+      api<{ people: Suggestion[] }>("/api/recipients").then((r) => setPeople(r.people)).catch(() => (peopleAsked.current = false));
+    }
   }
+  function closeComposer(id: number) {
+    closers.current.delete(id);
+    setDrafts((ds) => ds.filter((x) => x.id !== id));
+    setActiveDraft((a) => (a === id ? null : a));
+  }
+  function compose(d: Draft) {
+    openComposer(sharedBox && canSend ? { ...d, from: sharedBox.address, threadKey: d.replyToUid ? selectedKey : undefined } : d);
+  }
+
+  useEffect(() => {
+    api<SignatureData>("/api/signatures")
+      .then(setSignatures)
+      .catch(() => setSignatures({ ready: false, signatures: [], defaults: {} }));
+  }, []);
 
   // /mail?compose=address opens a new email to that address (from Contacts).
   useEffect(() => {
     const to = new URLSearchParams(window.location.search).get("compose");
     if (to) {
-      setDraft({ to });
+      openComposer({ to });
       window.history.replaceState(null, "", "/mail");
     }
+    // Once, when the page opens.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useEffect(() => {
@@ -233,6 +271,7 @@ export default function MailApp({ email, build }: { email: string; build: string
   const open_ = useCallback(
     async (uid: number) => {
       setSelected(uid);
+      setActiveDraft(null);
       setMessageLoading(true);
       try {
         const row = rows.find((r) => r.uid === uid);
@@ -330,14 +369,14 @@ export default function MailApp({ email, build }: { email: string; build: string
         searchRef.current?.focus();
         return;
       }
-      if (typing || draft) return;
+      if (typing) return;
       if (ev.key === "/") {
         ev.preventDefault();
         searchRef.current?.focus();
       } else if (ev.key === "c" && !ev.metaKey && !ev.ctrlKey && !ev.altKey) {
         // Stop the "c" from landing in the To field that opens with focus.
         ev.preventDefault();
-        setDraft({});
+        compose({});
       } else if (ev.key === "e" && selected) {
         act("archive", [selected]);
       } else if (ev.key === "#" && selected) {
@@ -346,14 +385,16 @@ export default function MailApp({ email, build }: { email: string; build: string
         const i = rows.findIndex((r) => r.uid === selected);
         const next = rows[ev.key === "j" ? i + 1 : Math.max(0, i - 1)];
         if (next) open_(next.uid);
-      } else if (ev.key === "Escape" && selected) {
+      } else if (ev.key === "Escape" && selected && activeDraft === null) {
         setSelected(null);
         setMessage(null);
       }
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [rows, selected, draft, act, open_]);
+    // compose reads the open mailbox; it is safe to use the one from this render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rows, selected, activeDraft, act, open_, mbox]);
 
   const pages = Math.max(1, Math.ceil(total / pageSize));
   const inboxUnseen = folders.find((f) => f.role === "inbox")?.unseen ?? 0;
@@ -432,13 +473,27 @@ export default function MailApp({ email, build }: { email: string; build: string
       <input type="checkbox" checked={grouping} onChange={(e) => setGrouping(e.target.checked)} className="h-4 w-4 accent-[#E8693A]" />
     </label>
   );
+  const settingsLinks = (
+    <a href="/settings/signatures" className="flex items-center justify-between gap-3 rounded-lg border border-line px-3 py-2.5 text-ink no-underline hover:bg-paper">
+      <span>
+        <b className="block font-semibold">Signatures</b>
+        <span className="text-[12.5px] text-muted">The sign-off added to your emails</span>
+      </span>
+      <ChevronRight size={16} />
+    </a>
+  );
 
   return (
     <Shell
       active="mail"
       unread={inboxUnseen}
       build={build}
-      settings={settingsPanel}
+      settings={
+        <>
+          {settingsPanel}
+          {settingsLinks}
+        </>
+      }
       search={{
         value: query,
         onChange: setQuery,
@@ -558,7 +613,7 @@ export default function MailApp({ email, build }: { email: string; build: string
         {newMenu && (
           <div className="relative">
             <div className="absolute left-0 top-1 z-20 flex w-[200px] flex-col rounded-xl border border-line bg-white p-1.5 shadow-lg">
-              <button onClick={() => { setNewMenu(false); setDraft({}); }} className="flex items-center gap-2.5 rounded-lg px-3 py-2 text-left text-sm hover:bg-paper">
+              <button onClick={() => { setNewMenu(false); compose({}); }} className="flex items-center gap-2.5 rounded-lg px-3 py-2 text-left text-sm hover:bg-paper">
                 <Mail size={16} /> Email
               </button>
               <a href="/calendar?new=1" className="flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm text-ink no-underline hover:bg-paper">
@@ -617,7 +672,7 @@ export default function MailApp({ email, build }: { email: string; build: string
         {/* Message list */}
         <section
           aria-label="Message list"
-          className={`flex min-w-0 flex-1 flex-col border-x border-line bg-white md:max-w-[440px] md:flex-none md:basis-[400px] ${selected ? "hidden md:flex" : "flex"}`}
+          className={`flex min-w-0 flex-1 flex-col border-x border-line bg-white md:max-w-[440px] md:flex-none md:basis-[400px] ${selected || activeDraft !== null ? "hidden md:flex" : "flex"}`}
         >
           <div className="flex items-center gap-1 px-3 pb-1.5 pt-2.5">
             <input
@@ -828,7 +883,35 @@ export default function MailApp({ email, build }: { email: string; build: string
         </section>
 
         {/* Reading pane */}
-        <main className={`min-w-0 flex-1 flex-col ${selected ? "flex" : "hidden md:flex"}`}>
+        <main className={`min-w-0 flex-1 flex-col ${selected || activeDraft !== null ? "flex" : "hidden md:flex"}`}>
+          {drafts.map((d) => (
+            <Composer
+              key={d.id}
+              initial={d.draft}
+              active={activeDraft === d.id}
+              me={email}
+              fromOptions={fromOptions}
+              signatures={signatures}
+              pool={people}
+              register={(fn) => closers.current.set(d.id, fn)}
+              onSubject={(subject) => setDrafts((ds) => (ds.some((x) => x.id === d.id && x.subject !== subject) ? ds.map((x) => (x.id === d.id ? { ...x, subject } : x)) : ds))}
+              onSaved={(uid) => {
+                setDrafts((ds) => ds.map((x) => (x.id === d.id ? { ...x, savedUid: uid } : x)));
+                if (role === "drafts") loadList({ quiet: true });
+              }}
+              onClose={(saved) => {
+                closeComposer(d.id);
+                if (saved) flash("Saved to Drafts");
+              }}
+              onDone={(mode) => {
+                closeComposer(d.id);
+                flash(mode === "send" ? "Sent" : "Discarded");
+                loadFolders();
+                if (role === "sent" || role === "drafts") loadList({ quiet: true });
+              }}
+            />
+          ))}
+          <div className={`min-h-0 flex-1 flex-col ${activeDraft === null ? "flex" : "hidden"}`}>
           <Reader
             message={message}
             thread={thread}
@@ -855,22 +938,44 @@ export default function MailApp({ email, build }: { email: string; build: string
             }}
             onError={(t) => flash(t, "error")}
           />
+          </div>
+          {/* One tab for what is being read and one for each email being written, as in Outlook. */}
+          {drafts.length > 0 && (
+            <div role="tablist" aria-label="Open items" className="scroll-thin flex flex-none items-center gap-1.5 overflow-x-auto px-2.5 pb-2.5 pt-2">
+              <button
+                role="tab"
+                aria-selected={activeDraft === null}
+                onClick={() => setActiveDraft(null)}
+                className={`flex h-[34px] max-w-[260px] flex-none items-center gap-2 rounded-lg border border-line-strong px-3 text-[13.5px] ${
+                  activeDraft === null ? "bg-white font-semibold shadow-[inset_0_-3px_0_#E8693A]" : "bg-sand hover:bg-white"
+                }`}
+              >
+                <Mail size={16} className="flex-none text-ink-soft" />
+                <span className="truncate">{message ? message.subject : (current?.name ?? "Inbox")}</span>
+              </button>
+              {drafts.map((d) => {
+                const on = activeDraft === d.id;
+                return (
+                  <span key={d.id} className={`flex h-[34px] flex-none items-center overflow-hidden rounded-lg border border-line-strong text-[13.5px] ${on ? "bg-white shadow-[inset_0_-3px_0_#E8693A]" : "bg-sand hover:bg-white"}`}>
+                    <button role="tab" aria-selected={on} onClick={() => setActiveDraft(d.id)} className={`flex h-full max-w-[240px] items-center gap-2 pl-3 pr-1 ${on ? "font-semibold" : ""}`}>
+                      <Pen size={15} className="flex-none text-orange-text" />
+                      <span className="truncate">{d.subject.trim() || "(No subject)"}</span>
+                    </button>
+                    <button
+                      aria-label={`Close ${d.subject.trim() || "this email"}. It is saved to Drafts.`}
+                      title="Close (saved to Drafts)"
+                      onClick={() => closers.current.get(d.id)?.()}
+                      className="flex h-full w-[30px] items-center justify-center text-muted hover:text-ink"
+                    >
+                      <Close size={14} />
+                    </button>
+                  </span>
+                );
+              })}
+            </div>
+          )}
         </main>
       </div>
-
-      {draft && (
-        <Composer
-          initial={draft}
-          fromOptions={fromOptions}
-          onClose={() => setDraft(null)}
-          onDone={(mode) => {
-            setDraft(null);
-            flash(mode === "send" ? "Sent" : "Draft saved");
-            loadFolders();
-            if (role === "sent" || role === "drafts") loadList({ quiet: true });
-          }}
-        />
-      )}
 
       {toast && (
         <div
@@ -889,9 +994,13 @@ export default function MailApp({ email, build }: { email: string; build: string
   }
 
   async function openDraft(uid: number) {
+    // Already open in a tab: bring that tab to the front instead of opening it twice.
+    const have = drafts.find((d) => d.savedUid === uid);
+    if (have) return setActiveDraft(have.id);
     try {
       const m = await api<FullMessage>(box(`/api/messages/${uid}?folder=${encodeURIComponent(folder)}`));
-      setDraft({
+      openComposer({
+        from: sharedBox && canSend ? sharedBox.address : undefined,
         to: m.to.map((a) => a.address).join(", "),
         cc: m.cc.map((a) => a.address).join(", "),
         subject: m.subject === "(no subject)" ? "" : m.subject,

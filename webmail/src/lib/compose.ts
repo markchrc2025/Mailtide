@@ -1,0 +1,127 @@
+// Pure helpers for the composer: signatures in a plain-text body, and recipient suggestions.
+// No server or browser APIs here, so the same code runs in tests.
+
+export type Signature = { id: number; mailbox: string; name: string; body: string };
+export type SignatureDefaults = Record<string, { forNew: number | null; forReply: number | null }>;
+export type SignatureData = { ready: boolean; signatures: Signature[]; defaults: SignatureDefaults };
+
+export type Suggestion = { name: string; address: string; source: "contact" | "org" | "shared" | "recent" };
+
+const QUOTE_MARKS = [/\n\nOn .+ wrote:\n/, /\n\n---------- Forwarded message ----------\n/];
+
+/** Where the quoted original starts in a reply or forward, or -1 for a new email. */
+export function quoteStart(text: string): number {
+  let at = -1;
+  for (const re of QUOTE_MARKS) {
+    const m = re.exec(text);
+    if (m && (at === -1 || m.index < at)) at = m.index;
+  }
+  return at;
+}
+
+/**
+ * Puts a signature into the body, or swaps the one that is there.
+ * The signature sits under what the person wrote and above any quoted original.
+ * If the old signature was edited by hand it is left alone and the new one is added.
+ */
+export function applySignature(text: string, oldSig: string, newSig: string): string {
+  const next = newSig.trim();
+  const prev = oldSig.trim();
+  if (prev && text.includes(prev)) {
+    if (next) return text.replace(prev, () => next);
+    // Removing: take the signature and the blank lines that set it apart.
+    const i = text.indexOf(prev);
+    const before = text.slice(0, i).replace(/\n+$/, "");
+    const after = text.slice(i + prev.length);
+    return before + (after.trim() ? (after.startsWith("\n\n") ? after : `\n\n${after.replace(/^\n+/, "")}`) : "");
+  }
+  if (!next) return text;
+  const q = quoteStart(text);
+  if (q === -1) return `${text.replace(/\s+$/, "")}\n\n${next}`;
+  const mine = text.slice(0, q).replace(/\s+$/, "");
+  return `${mine}\n\n${next}${text.slice(q)}`;
+}
+
+/** The signature a new composer starts with, for this sender and this kind of email. */
+export function defaultSignature(data: SignatureData | null, mailbox: string, kind: "new" | "reply"): Signature | null {
+  if (!data) return null;
+  const d = data.defaults[mailbox.toLowerCase()];
+  const id = d ? (kind === "new" ? d.forNew : d.forReply) : null;
+  return (id && data.signatures.find((s) => s.id === id && s.mailbox === mailbox.toLowerCase())) || null;
+}
+
+export function isEmail(s: string): boolean {
+  return /^[^\s@<>(),;:"]+@[^\s@<>(),;:"]+\.[^\s@<>(),;:"]{2,}$/.test(s.trim()) && s.trim().length <= 254;
+}
+
+/** "Name <a@b.c>" or "a@b.c" to the bare address. */
+export function bareAddress(s: string): string {
+  return (s.match(/<([^>]+)>/)?.[1] ?? s).trim();
+}
+
+const SOURCE_RANK = { contact: 0, org: 1, shared: 1, recent: 2 } as const;
+
+/** One entry per address, keeping the best source and a name when any source has one. */
+export function mergeSuggestions(lists: Suggestion[][]): Suggestion[] {
+  const by = new Map<string, Suggestion>();
+  for (const s of lists.flat()) {
+    const address = s.address.trim().toLowerCase();
+    if (!isEmail(address)) continue;
+    const have = by.get(address);
+    if (!have) by.set(address, { ...s, address, name: s.name.trim() });
+    else if (!have.name && s.name.trim()) have.name = s.name.trim();
+  }
+  return [...by.values()].sort((a, b) => SOURCE_RANK[a.source] - SOURCE_RANK[b.source] || (a.name || a.address).localeCompare(b.name || b.address));
+}
+
+/** Matches for what the person has typed so far. Addresses already added are left out. */
+export function suggest(pool: Suggestion[], typed: string, taken: string[], limit = 5): Suggestion[] {
+  const q = typed.trim().toLowerCase();
+  if (!q) return [];
+  const used = new Set(taken.map((t) => t.toLowerCase()));
+  const scored: { s: Suggestion; score: number }[] = [];
+  for (const s of pool) {
+    if (used.has(s.address)) continue;
+    const name = s.name.toLowerCase();
+    const words = name.split(/\s+/);
+    let score = -1;
+    if (s.address.startsWith(q)) score = 0;
+    else if (words.some((w) => w.startsWith(q)) || name.startsWith(q)) score = 1;
+    else if (s.address.includes(q) || name.includes(q)) score = 2;
+    else if (q.length >= 4 && near(s.address.split("@")[0], q.split("@")[0])) score = 3;
+    if (score >= 0) scored.push({ s, score: score * 10 + SOURCE_RANK[s.source] });
+  }
+  return scored.sort((a, b) => a.score - b.score).slice(0, limit).map((x) => x.s);
+}
+
+/** True when b is a's start with one letter missing, extra or wrong (a small typing slip). */
+function near(a: string, b: string): boolean {
+  const head = a.slice(0, b.length + 1);
+  if (Math.abs(head.length - b.length) > 1) return false;
+  let i = 0;
+  let j = 0;
+  let slips = 0;
+  while (i < head.length && j < b.length) {
+    if (head[i] === b[j]) {
+      i++;
+      j++;
+    } else {
+      if (++slips > 1) return false;
+      if (head.length > b.length) i++;
+      else if (head.length < b.length) j++;
+      else {
+        i++;
+        j++;
+      }
+    }
+  }
+  return true;
+}
+
+/** Splits pasted or typed text into the addresses that are finished and the part still being typed. */
+export function splitTyped(text: string): { done: string[]; rest: string } {
+  if (!/[,;\n]/.test(text)) return { done: [], rest: text };
+  const parts = text.split(/[,;\n]/);
+  const rest = parts.pop() ?? "";
+  return { done: parts.map(bareAddress).filter(Boolean), rest: rest.replace(/^\s+/, "") };
+}
