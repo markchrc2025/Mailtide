@@ -1,9 +1,12 @@
 // Pure helpers for the composer: signatures in a plain-text body, and recipient suggestions.
 // No server or browser APIs here, so the same code runs in tests.
 
-export type Signature = { id: number; mailbox: string; name: string; body: string };
+/** team: kept for a shared mailbox and offered to everyone who sends from it. */
+export type Signature = { id: number; mailbox: string; name: string; body: string; team?: boolean };
 export type SignatureDefaults = Record<string, { forNew: number | null; forReply: number | null }>;
 export type SignatureData = { ready: boolean; signatures: Signature[]; defaults: SignatureDefaults };
+
+export type Importance = "normal" | "high" | "low";
 
 export type Suggestion = { name: string; address: string; source: "contact" | "org" | "shared" | "recent" };
 
@@ -19,27 +22,45 @@ export function quoteStart(text: string): number {
   return at;
 }
 
+export const SIG_ATTR = "data-mt-sig";
+export const QUOTE_ATTR = "data-mt-quote";
+const QUOTE_STYLE = "margin:0 0 0 2px;padding-left:10px;border-left:2px solid #D8CFC3;color:#5E554C";
+
+export function escapeHtml(s: string): string {
+  return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+}
+
+/** Plain lines as the editor keeps them: one block per line, an empty block for an empty line. */
+export function linesToHtml(text: string): string {
+  return text
+    .split("\n")
+    .map((l) => (l.trim() === "" ? "<div><br></div>" : `<div>${escapeHtml(l)}</div>`))
+    .join("");
+}
+
+/** A signature as its own marked block, so it can be swapped or removed later without touching the message. */
+export function signatureHtml(body: string): string {
+  return `<div ${SIG_ATTR}="1">${linesToHtml(body.trim())}</div>`;
+}
+
 /**
- * Puts a signature into the body, or swaps the one that is there.
- * The signature sits under what the person wrote and above any quoted original.
- * If the old signature was edited by hand it is left alone and the new one is added.
+ * The body an email opens with: what was written, then the signature, then any quoted original.
+ * The text comes from a new email, a reply ("On ... wrote:" with "> " lines) or a forward.
  */
-export function applySignature(text: string, oldSig: string, newSig: string): string {
-  const next = newSig.trim();
-  const prev = oldSig.trim();
-  if (prev && text.includes(prev)) {
-    if (next) return text.replace(prev, () => next);
-    // Removing: take the signature and the blank lines that set it apart.
-    const i = text.indexOf(prev);
-    const before = text.slice(0, i).replace(/\n+$/, "");
-    const after = text.slice(i + prev.length);
-    return before + (after.trim() ? (after.startsWith("\n\n") ? after : `\n\n${after.replace(/^\n+/, "")}`) : "");
-  }
-  if (!next) return text;
+export function initialBodyHtml(text: string, signature: string): string {
   const q = quoteStart(text);
-  if (q === -1) return `${text.replace(/\s+$/, "")}\n\n${next}`;
-  const mine = text.slice(0, q).replace(/\s+$/, "");
-  return `${mine}\n\n${next}${text.slice(q)}`;
+  const mine = (q === -1 ? text : text.slice(0, q)).replace(/\s+$/, "");
+  const quote = q === -1 ? "" : text.slice(q).replace(/^\n+/, "");
+  let out = mine ? linesToHtml(mine) : "<div><br></div>";
+  if (signature.trim()) out += `<div><br></div>${signatureHtml(signature)}`;
+  if (quote) {
+    const [head, ...rest] = quote.split("\n");
+    const inner = / wrote:$/.test(head)
+      ? `<div>${escapeHtml(head)}</div><blockquote style="${QUOTE_STYLE}">${linesToHtml(rest.map((l) => l.replace(/^> ?/, "")).join("\n"))}</blockquote>`
+      : linesToHtml(quote);
+    out += `<div><br></div><div ${QUOTE_ATTR}="1">${inner}</div>`;
+  }
+  return out;
 }
 
 /** The signature a new composer starts with, for this sender and this kind of email. */
@@ -124,4 +145,10 @@ export function splitTyped(text: string): { done: string[]; rest: string } {
   const parts = text.split(/[,;\n]/);
   const rest = parts.pop() ?? "";
   return { done: parts.map(bareAddress).filter(Boolean), rest: rest.replace(/^\s+/, "") };
+}
+
+/** A saved draft comes back inside the wrapper every sent email gets; take it off so wrappers do not pile up. */
+export function unwrapSent(html: string): string {
+  const m = /^\s*<div style="font-family:\s*Arial[^"]*">([\s\S]*)<\/div>\s*$/.exec(html);
+  return m ? m[1] : html;
 }

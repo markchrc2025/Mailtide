@@ -1,19 +1,21 @@
-# UAT cases: MailTide webmail 0.6.0, writing an email in the reading pane
+# UAT cases: MailTide webmail 0.7.0, writing an email in the reading pane, with the full ribbon
 
 - **Product:** MailTide web app (Sentire Mail)
 - **Project key:** MTD
-- **Process:** Writing an email in the reading pane (Outlook style): open-item tabs under the pane, recipient suggestions with Tab to lock in, signatures with defaults per mailbox, drafts that save by themselves
-- **Build:** webmail 0.6.0 (shown in Help and at /api/health)
-- **Commit:** markchrc2025/Mailtide branch mailtide-webmail, commit "MailTide Web 0.6.0" (folder webmail)
+- **Process:** Writing an email in the reading pane (Outlook style): the full ribbon (File, Home, View, Help, and Message, Insert, Format text, Options while writing) with expand and collapse, open-item tabs under the pane, recipient suggestions with Tab to lock in, formatted text, signatures with defaults per mailbox and team signatures for shared mailboxes, drafts that save by themselves
+- **Build:** webmail 0.7.0 (shown on the Help tab of the ribbon and at /api/health); includes 0.6.0
+- **Commit:** markchrc2025/Mailtide branch mailtide-webmail, commit "MailTide Web 0.7.0" (folder webmail)
 - **Environment:** Production, https://mailtide.sentire.solutions (Dokploy app MailTide Web)
 - **Test accounts:** CRCanlubo@sentire.solutions (Org Owner, member of Support with Full access); a second mailbox with the Member role for MTD-CP-019. Send test emails only to these mailboxes or to an address the owner controls.
 - **Test data setup:** At least one contact in Contacts with an email address; at least one email in Sent; the shared mailbox support@sentire.solutions. No signatures need to exist before the run (MTD-CP-008 creates them).
-- **Out of scope:** The full ribbon (File, Home, View, Help, Message, Insert, Format text, Options) and its expand/collapse: stage 2 of MTD-112. Formatted (bold, colour, logo) signatures and bodies. Schedule send. Opening an email in its own window.
-- **Known issues:** Signatures are plain text in this build. A draft with more than 5 MB of attachments is saved only on Save draft or when its tab is closed. Bcc of a saved draft is not restored when the draft is opened again (as before 0.6.0).
-- **UAT task:** MTD-113 (stage 1 of MTD-112)
+- **Out of scope:** Ribbon commands that wait for a later build: Rules, Snooze, Categorize, Pin, Block sender, Table, Pictures in the body, read and delivery receipts, mail templates, Import mail, Reading pane position, Density, Zoom. Schedule send (needs an owner decision). Formatted signatures in Settings (a signature is plain text until it is in an email). Opening an email in its own window. Draw tab and Microsoft-only items.
+- **Known issues:** Text pasted into a message arrives without its formatting (by design, for safety). A draft with more than 5 MB of attachments is saved only on Save draft or when its tab is closed. Bcc of a saved draft is not restored when the draft is opened again (as before 0.6.0). Print opens a small window: the browser must allow pop-ups for MailTide.
+- **UAT task:** MTD-113 (MTD-112, stages 1 and 2)
 - **Prepared by:** Claude (claude.ai build chat), 2026-11-30
 
-Workbook in the repo: `docs/uat/webmail-compose-pane/UAT_MTD_webmail-compose-pane_0.6.0.xlsx`
+Workbook in the repo: `docs/uat/webmail-compose-pane/UAT_MTD_webmail-compose-pane_0.7.0.xlsx`
+
+Run in this order. Cases 001 to 020 were written for 0.6.0 and are updated for 0.7.0; 021 to 028 are new.
 
 ## MTD-CP-001 (Compose, P1): New email opens in the reading pane, not in a popup
 
@@ -28,7 +30,7 @@ Workbook in the repo: `docs/uat/webmail-compose-pane/UAT_MTD_webmail-compose-pan
 **Expected**
 
 1. The email shows in the reading pane
-2. A blank email replaces it inside the reading pane: Send button, Attach file, Signature, a To line, a Cc line, a Bcc link, "Add a subject" and the message box. No floating window at the bottom right. A tab strip appears under the pane with two tabs: the email that was open, and "(No subject)" with a pencil and an X
+2. A blank email replaces it inside the reading pane: Send button, a To line, a Cc line, a Bcc link, "Add a subject" and the message box. No floating window at the bottom right. A tab strip appears under the pane with two tabs: the email that was open, and "(No subject)" with a pencil and an X. The ribbon gains four tabs (Message, Insert, Format text, Options) and shows Message
 
 - [ ] Result:
 
@@ -175,7 +177,7 @@ Workbook in the repo: `docs/uat/webmail-compose-pane/UAT_MTD_webmail-compose-pan
 
 **Steps**
 
-1. Click the gear, then Signatures
+1. Click the gear, then Signatures (or ribbon: File > Signatures)
 2. Click Add signature. Name: Full. Text: three lines of your choice. Tick "Set default for new messages". Save
 3. Add a second one. Name: Short. Tick "Set default for replies and forwards". Save
 4. Try to add another one named Full
@@ -204,7 +206,7 @@ Workbook in the repo: `docs/uat/webmail-compose-pane/UAT_MTD_webmail-compose-pan
 
 **Expected**
 
-1. The message box holds an empty first line, an empty line, then the "Full" signature. The cursor is in the To line
+1. The message holds an empty first line, an empty line, then the "Full" signature. The cursor is in the To line
 2. The tab closes and nothing is saved to Drafts
 
 - [ ] Result:
@@ -236,7 +238,7 @@ Workbook in the repo: `docs/uat/webmail-compose-pane/UAT_MTD_webmail-compose-pan
 **Steps**
 
 1. In a new email type "Hello" on the first line
-2. Signature > Short
+2. Ribbon, Message tab: Signature > Short
 3. Signature > No signature
 4. Signature > Full
 5. Signature > Signatures...
@@ -399,7 +401,7 @@ Workbook in the repo: `docs/uat/webmail-compose-pane/UAT_MTD_webmail-compose-pan
 
 **Steps**
 
-1. New email to yourself, subject "UAT attach", click Attach file and pick a small file
+1. New email to yourself, subject "UAT attach", on the Message tab click Attach file and pick a small file
 2. Press Ctrl+Enter (Cmd+Enter on a Mac)
 3. Open the received email, click Forward
 4. Send the forward to yourself without a subject change
@@ -454,5 +456,206 @@ Workbook in the repo: `docs/uat/webmail-compose-pane/UAT_MTD_webmail-compose-pan
 2. The quick reply is sent as before
 3. The email being written fills the screen; the tab strip is at the bottom
 4. The message list (or the open email) shows again; the draft tab remains
+
+- [ ] Result:
+
+## MTD-CP-021 (Ribbon, P1): Tabs, and expand or collapse
+
+- Role: Owner
+- Preconditions: Signed in to MailTide as CRCanlubo@sentire.solutions
+
+**Steps**
+
+1. Open /mail with no email being written. Click File, Home, View, Help in turn
+2. Click the small arrow at the right end of the ribbon
+3. Click each tab again
+4. Reload the page
+5. Click the arrow again (or View > Classic ribbon)
+
+**Expected**
+
+1. Each tab shows its own commands in named groups (for example Home: New, Delete, Respond, Move, Tags, Print). Message, Insert, Format text and Options are not shown
+2. The ribbon becomes one line; the names under the groups go away; the arrow points down
+3. The same commands, on one line
+4. The ribbon is still one line
+5. The tall ribbon is back and stays after a reload
+
+- [ ] Result:
+
+## MTD-CP-022 (Ribbon, P1): Home commands act on the open or ticked emails
+
+- Role: Owner
+- Preconditions: Signed in to MailTide as CRCanlubo@sentire.solutions
+
+**Steps**
+
+1. With no email selected look at Delete, Archive, Reply, Print
+2. Open an email. Click Mark unread, then Star
+3. Tick two emails, click Mark read
+4. Click the three-line button at the left of the tabs, twice
+5. View > Conversations, twice
+
+**Expected**
+
+1. They are greyed out
+2. The email becomes unread, then starred
+3. Both become read; the ticks stay
+4. The folder pane hides, then shows
+5. The list switches between one row per email and one row per conversation
+
+- [ ] Result:
+
+## MTD-CP-023 (Ribbon, P2): File and Help tabs
+
+- Role: Owner
+- Preconditions: Signed in to MailTide as CRCanlubo@sentire.solutions
+- Side effects: Downloads 1 file
+
+**Steps**
+
+1. Open an email. File > Print
+2. File > Save as .eml
+3. Help > Keyboard shortcuts
+4. Help > Connection check
+5. Help > Send feedback, then discard the email that opens
+
+**Expected**
+
+1. A small window opens with the subject, From, To, Date and the email, and the print box appears
+2. A file named email-[number].eml downloads; it opens in a mail program
+3. The shortcuts show at the right of the group
+4. A message says Connected with the build number 0.7.0
+5. A new email to support@sentire.solutions with the subject "MailTide feedback" opens in the reading pane
+
+- [ ] Result:
+
+## MTD-CP-024 (Format, P1): Format text: bold, colour, lists, alignment, undo
+
+- Role: Owner
+- Preconditions: Signed in to MailTide as CRCanlubo@sentire.solutions
+- Test data: UAT format
+- Depends on: MTD-CP-008
+- Side effects: Sends 1 email to the owner
+
+**Steps**
+
+1. New email to yourself, subject "UAT format". Type three lines
+2. Select the first line; Message tab: Bold, then Font colour > red
+3. Select lines two and three; click Bullets
+4. Put the cursor in line one; click Centre. Click Undo once, then Redo
+5. Select a word; Highlight > yellow; then Clear formatting on that word
+6. Send, then open the email in the Inbox
+
+**Expected**
+
+1. Text is in the message
+2. The line is bold and red; the selection stays in the message
+3. They become a bulleted list
+4. Line one is centred; Undo puts it back to the left; Redo centres it
+5. The word is highlighted, then plain
+6. The received email shows the bold red centred line and the bulleted list. The signature is under them
+
+- [ ] Result:
+
+## MTD-CP-025 (Format, P2): Font, size, link, emoji, quote
+
+- Role: Owner
+- Preconditions: Signed in to MailTide as CRCanlubo@sentire.solutions
+- Test data: UAT insert; sentire.solutions
+- Depends on: MTD-CP-021
+- Side effects: Sends 1 email to the owner
+
+**Steps**
+
+1. New email to yourself, subject "UAT insert". Type a line, select it; choose a Font and Size 18
+2. Select a word; Message > Link; type sentire.solutions; Add link
+3. Click at the end of the text; Insert tab > Emoji; click one
+4. Type a new line; Message > Quote
+5. Send and open it
+
+**Expected**
+
+1. The line changes font and gets bigger
+2. The word becomes a link
+3. The emoji is added where the cursor was; the Emoji box stays open for more until you click outside it
+4. The line gets a bar on its left
+5. All of it arrives as written; the link opens https://sentire.solutions
+
+- [ ] Result:
+
+## MTD-CP-026 (Options, P2): Show fields, importance, plain text, print draft, save draft
+
+- Role: Owner
+- Preconditions: Signed in to MailTide as CRCanlubo@sentire.solutions
+- Test data: UAT options
+- Depends on: MTD-CP-008
+- Side effects: Sends 1 email to the owner
+
+**Steps**
+
+1. New email. Options tab: untick Show Cc, tick Show Bcc, untick Show From, then set them back
+2. Click High importance
+3. Type a line and make it bold. Click Switch to plain text, confirm
+4. Click Print draft
+5. Click Save draft
+6. Address it to yourself, subject "UAT options", Send. Open it
+
+**Expected**
+
+1. The Cc, Bcc and From lines hide and show
+2. "High importance" shows beside the Send button and the ribbon button looks pressed
+3. The bold is removed; "Plain text" shows beside Send; the formatting buttons on Message and Format text are greyed out
+4. A print window shows the draft
+5. "Draft saved at [time]" shows
+6. It arrives marked as important (a red mark in Outlook) with no formatting
+
+- [ ] Result:
+
+## MTD-CP-027 (Signatures, P1): Team signature for a shared mailbox
+
+- Role: Owner
+- Preconditions: Signed in to MailTide as CRCanlubo@sentire.solutions; Full access to Support
+- Test data: Support team
+- Depends on: MTD-CP-013
+- Side effects: Creates 1 team signature
+
+**Steps**
+
+1. Settings > Signatures; choose Support in "Signatures for"
+2. In "Team signatures" click Add team signature. Name: Support team. Leave both "Team default" ticks on. Save
+3. In mail, New email; change From to Support
+4. Message > Signature
+5. Back on the Signatures page set "Default for new messages" to your own "Team" signature (from MTD-CP-013); start another email from Support
+
+**Expected**
+
+1. Two lists show: Team signatures, and Your own signatures for this mailbox
+2. "Support team" is listed with the badges Team default: new messages and Team default: replies and forwards
+3. The message starts with your own "Team" signature if MTD-CP-013 set one as your default for Support; otherwise with "Support team"
+4. "Support team" is listed with a Team label, beside your own
+5. The new email starts with your own "Team" signature; "Support team" is still in the menu
+
+- [ ] Result:
+
+## MTD-CP-028 (Access, P1): Team signatures: who sees and who may change them
+
+- Role: Member
+- Preconditions: A second member of Support with Send as (not Full) access; and a mailbox that is not a member
+- Test data: fetch() from the MailTide page
+- Depends on: MTD-CP-027
+
+**Steps**
+
+1. As the Send as member open Settings > Signatures > Support
+2. As that member start an email from Support
+3. API check as that member: POST /api/signatures with mailbox support@sentire.solutions, team true, name "x", body "x"
+4. As the mailbox that is not a member: GET /api/signatures
+
+**Expected**
+
+1. "Support team" is listed; there is no Add team signature button and no pencil or trash on it
+2. The email starts with "Support team"
+3. Answer 403: only members with Full access can change the team's signatures
+4. The answer holds no signature of Support
 
 - [ ] Result:

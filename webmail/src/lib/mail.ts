@@ -84,6 +84,33 @@ export function cleanHtml(html: string): string {
   });
 }
 
+/** Cleans the HTML written in the composer before it is sent: formatting only, nothing that runs or loads. */
+export function cleanOutgoing(html: string): string {
+  return sanitizeHtml(html, {
+    allowedTags: ["div", "p", "br", "span", "font", "b", "strong", "i", "em", "u", "s", "strike", "del", "ul", "ol", "li", "blockquote", "a", "h1", "h2", "h3", "pre"],
+    allowedAttributes: { "*": ["style", "align", "dir"], a: ["href"], font: ["color", "face", "size"] },
+    allowedStyles: {
+      "*": {
+        color: [/^[#a-z0-9(), .%]+$/i],
+        "background-color": [/^[#a-z0-9(), .%]+$/i],
+        "font-family": [/^[a-z0-9 ,"'-]+$/i],
+        "font-size": [/^[a-z0-9.%-]+$/i],
+        "font-weight": [/^[a-z0-9]+$/i],
+        "font-style": [/^[a-z]+$/i],
+        "text-decoration": [/^[a-z -]+$/i],
+        "text-decoration-line": [/^[a-z -]+$/i],
+        "text-align": [/^(left|right|center|justify)$/],
+        margin: [/^[0-9a-z. ]+$/i],
+        "margin-left": [/^[0-9a-z.]+$/i],
+        "padding-left": [/^[0-9a-z.]+$/i],
+        "border-left": [/^[0-9a-z#. ]+$/i],
+      },
+    },
+    allowedSchemes: ["http", "https", "mailto"],
+    transformTags: { a: (tagName, attribs) => ({ tagName, attribs: { href: attribs.href || "" } }) },
+  });
+}
+
 /** Turns plain text into simple, safe HTML paragraphs. */
 export function textToHtml(text: string): string {
   const esc = text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");

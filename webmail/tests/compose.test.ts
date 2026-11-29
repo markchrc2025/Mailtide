@@ -1,44 +1,35 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { applySignature, bareAddress, defaultSignature, isEmail, mergeSuggestions, splitTyped, suggest, type Suggestion } from "../src/lib/compose.ts";
+import { bareAddress, defaultSignature, initialBodyHtml, isEmail, unwrapSent, linesToHtml, mergeSuggestions, signatureHtml, splitTyped, suggest, type Suggestion } from "../src/lib/compose.ts";
 
 const SIG = "Thank you,\n\nChristian R. Canlubo\nSentire Solutions";
 const SHORT = "Thanks,\nChristian";
 
-test("a new email gets the signature under an empty first line", () => {
-  assert.equal(applySignature("", "", SIG), `\n\n${SIG}`);
-  assert.equal(applySignature("Hello", "", SIG), `Hello\n\n${SIG}`);
+test("a new email opens with an empty line and the signature in its own block", () => {
+  assert.equal(initialBodyHtml("", ""), "<div><br></div>");
+  assert.equal(
+    initialBodyHtml("", SHORT),
+    '<div><br></div><div><br></div><div data-mt-sig="1"><div>Thanks,</div><div>Christian</div></div>',
+  );
 });
 
-test("a reply gets the signature above the quoted original", () => {
-  const quoted = "\n\nOn Sat, Nov 28, 2026, Ana <ana@example.com> wrote:\n> Hi";
-  assert.equal(applySignature(quoted, "", SHORT), `\n\n${SHORT}${quoted}`);
-  assert.equal(applySignature(`Sure.${quoted}`, "", SHORT), `Sure.\n\n${SHORT}${quoted}`);
+test("a reply puts the signature above the quoted original", () => {
+  const html = initialBodyHtml("\n\nOn Sat, Nov 28, 2026, Ana <ana@example.com> wrote:\n> Hi\n> there", SHORT);
+  assert.ok(html.indexOf("data-mt-sig") < html.indexOf("data-mt-quote"));
+  assert.ok(html.includes("<div>On Sat, Nov 28, 2026, Ana &lt;ana@example.com&gt; wrote:</div><blockquote"));
+  assert.ok(html.includes("<div>Hi</div><div>there</div></blockquote>"));
 });
 
-test("a forward gets the signature above the forwarded block", () => {
-  const fwd = "\n\n---------- Forwarded message ----------\nFrom: a@b.co\n\nBody";
-  assert.equal(applySignature(fwd, "", SHORT), `\n\n${SHORT}${fwd}`);
+test("a forward keeps the forwarded block as written, under the signature", () => {
+  const html = initialBodyHtml("\n\n---------- Forwarded message ----------\nFrom: a@b.co\n\nBody", SHORT);
+  assert.ok(html.indexOf("data-mt-sig") < html.indexOf("Forwarded message"));
+  assert.ok(html.includes("<div>From: a@b.co</div><div><br></div><div>Body</div>"));
+  assert.ok(!html.includes("<blockquote"));
 });
 
-test("switching signatures swaps the old one in place", () => {
-  const body = `Hello\n\n${SIG}`;
-  assert.equal(applySignature(body, SIG, SHORT), `Hello\n\n${SHORT}`);
-});
-
-test("choosing no signature removes it and keeps the message and the quote", () => {
-  assert.equal(applySignature(`Hello\n\n${SIG}`, SIG, ""), "Hello");
-  const quoted = "\n\nOn Sat, Ana wrote:\n> Hi";
-  assert.equal(applySignature(`Hello\n\n${SIG}${quoted}`, SIG, ""), `Hello${quoted}`);
-});
-
-test("a signature edited by hand is kept and the new one is added", () => {
-  const edited = "Hello\n\nThank you,\n\nChris";
-  assert.equal(applySignature(edited, SIG, SHORT), `${edited}\n\n${SHORT}`);
-});
-
-test("a signature with a dollar sign is inserted as written", () => {
-  assert.equal(applySignature(`Hi\n\n${SHORT}`, SHORT, "Rates from $1 & up"), "Hi\n\nRates from $1 & up");
+test("text the person wrote is escaped, never read as HTML", () => {
+  assert.equal(linesToHtml('<b>x</b> & "y"'), "<div>&lt;b&gt;x&lt;/b&gt; &amp; &quot;y&quot;</div>");
+  assert.ok(signatureHtml("<script>alert(1)</script>").includes("&lt;script&gt;"));
 });
 
 test("default signature follows the sender and the kind of email", () => {
@@ -110,4 +101,9 @@ test("suggest puts a contact ahead of an address only seen in sent mail", () => 
 test("splitTyped locks in finished addresses from a paste and keeps the rest", () => {
   assert.deepEqual(splitTyped("a@b.co; Ana <ana@example.com>, car"), { done: ["a@b.co", "ana@example.com"], rest: "car" });
   assert.deepEqual(splitTyped("still typing"), { done: [], rest: "still typing" });
+});
+
+test("a draft opened again loses the outer wrapper and nothing else", () => {
+  assert.equal(unwrapSent('<div style="font-family:Arial,sans-serif;font-size:14px;line-height:1.55"><div>Hi</div><div><b>x</b></div></div>'), "<div>Hi</div><div><b>x</b></div>");
+  assert.equal(unwrapSent("<div>Hi</div><div>there</div>"), "<div>Hi</div><div>there</div>");
 });

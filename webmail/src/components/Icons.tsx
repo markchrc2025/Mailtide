@@ -128,3 +128,32 @@ export const Log = mk('<path d="M6 3h9l4 4v14H6z"/><path d="M15 3v4h4M9 12h7M9 1
 // Added for the composer in the reading pane (0.6.0).
 export const Signature = mk('<path d="M3 17c3-6 5-9 6.5-8s-2 7 0 7 3-4 4.5-4 0 4 2 4 2-1 5-1"/><path d="M3 21h18"/>');
 export const Check = mk('<path d="M5 12.5l4.5 4.5L19 7.5"/>');
+// Added for the full ribbon (0.7.0).
+export const ChevronUp = mk('<path d="M6 15l6-6 6 6"/>');
+export const Undo = mk('<path d="M8 6L4 10l4 4"/><path d="M4 10h10a5 5 0 0 1 0 10h-3"/>');
+export const Redo = mk('<path d="M16 6l4 4-4 4"/><path d="M20 10H10a5 5 0 0 0 0 10h3"/>');
+export const Print = mk('<path d="M7 9V4h10v5"/><rect x="4" y="9" width="16" height="8" rx="2"/><path d="M7 14h10v6H7z"/>');
+export const Bold = mk('<path d="M7 5h6a3.5 3.5 0 0 1 0 7H7zM7 12h7a3.5 3.5 0 0 1 0 7H7z"/>');
+export const Italic = mk('<path d="M10 5h8M6 19h8M14 5l-4 14"/>');
+export const Underline = mk('<path d="M7 4v7a5 5 0 0 0 10 0V4M5 20h14"/>');
+export const Strike = mk('<path d="M4 12h16M8 8a4 3 0 0 1 8-1M16 16a4 3 0 0 1-8 1"/>');
+export const Bullets = mk('<path d="M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01"/>');
+export const Numbers = mk('<path d="M10 6h10M10 12h10M10 18h10M4 5l1.5-1v4M4 15.5c0-1.5 2.5-1.5 2.5 0S4 17 4 19h2.5"/>');
+export const Indent = mk('<path d="M4 5h16M11 10h9M11 14h9M4 19h16M4 9.5l3.5 2.5L4 14.5z"/>');
+export const Outdent = mk('<path d="M4 5h16M11 10h9M11 14h9M4 19h16M7.5 9.5L4 12l3.5 2.5z"/>');
+export const Quote = mk('<path d="M5 17c2-1 3-2.5 3-5H5V7h5v5c0 3-1.5 5-4 6zM14 17c2-1 3-2.5 3-5h-3V7h5v5c0 3-1.5 5-4 6z"/>');
+export const AlignLeft = mk('<path d="M4 6h16M4 10h10M4 14h16M4 18h10"/>');
+export const AlignCenter = mk('<path d="M4 6h16M7 10h10M4 14h16M7 18h10"/>');
+export const AlignRight = mk('<path d="M4 6h16M10 10h10M4 14h16M10 18h10"/>');
+export const LinkIcon = mk('<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>');
+export const Emoji = mk('<circle cx="12" cy="12" r="9"/><path d="M8.5 14.5a4.5 4.5 0 0 0 7 0M9 9.5h.01M15 9.5h.01"/>');
+export const High = mk('<path d="M12 4v10M12 18.5h.01"/>', { sw: 2.4 });
+export const Low = mk('<path d="M12 4v15M7 14l5 5 5-5"/>');
+export const TextIcon = mk('<path d="M5 6V4h14v2M12 4v16M9 20h6"/>');
+export const Save = mk('<path d="M5 4h11l3 3v13H5z"/><path d="M8 4v5h7V4M8 20v-6h8v6"/>');
+export const ClearFormat = mk('<path d="M6 5h12M12 5l-3 14M4 20l16-16"/>');
+export const RibbonIcon = mk('<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 10h18"/>');
+export const PaneIcon = mk('<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M9 5v14"/>');
+export const Feedback = mk('<path d="M4 5h16v11H9l-5 4z"/>');
+export const Pulse = mk('<path d="M3 12h4l3-7 4 14 3-7h4"/>');
+export const Keyboard = mk('<rect x="3" y="6" width="18" height="12" rx="2"/><path d="M7 10h.01M11 10h.01M15 10h.01M8 14h8"/>');

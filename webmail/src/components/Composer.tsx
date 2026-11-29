@@ -1,10 +1,44 @@
 "use client";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { api, fileSize, splitAddresses, type Attachment } from "@/lib/client";
-import { applySignature, defaultSignature, isEmail, type SignatureData, type Suggestion } from "@/lib/compose";
-import { askConfirm } from "./Dialogs";
-import { Check, ChevronDown, Clip, Close, Send, Signature as SignatureIcon, Trash } from "./Icons";
+import { QUOTE_ATTR, SIG_ATTR, defaultSignature, escapeHtml, initialBodyHtml, isEmail, linesToHtml, type Importance, type SignatureData, type Suggestion } from "@/lib/compose";
+import { printEmail } from "@/lib/print";
+import { askConfirm, askText } from "./Dialogs";
+import {
+  AlignCenter,
+  AlignLeft,
+  AlignRight,
+  Bold,
+  Bullets,
+  Check as CheckIcon,
+  ChevronDown,
+  ClearFormat,
+  Clip,
+  Close,
+  Emoji,
+  High,
+  Indent,
+  Italic,
+  LinkIcon,
+  Low,
+  Numbers,
+  Outdent,
+  Print,
+  Quote,
+  Redo,
+  Save,
+  Send,
+  Signature as SignatureIcon,
+  Strike,
+  TextIcon,
+  Trash,
+  Underline,
+  Undo,
+} from "./Icons";
 import Recipients from "./Recipients";
+import RichText, { type RichHandle } from "./RichText";
+import { Btn, Check, Group, IconBtn, Menu, RibbonModeContext, RibbonRow, Rows, SmallBtn, menuItem, type RibbonMode } from "./Ribbon";
 
 export type Draft = {
   to?: string;
@@ -12,6 +46,8 @@ export type Draft = {
   bcc?: string;
   subject?: string;
   text?: string;
+  /** The formatted body of a saved draft that is opened again. */
+  html?: string;
   inReplyTo?: string;
   references?: string[];
   replyToUid?: number;
@@ -25,13 +61,23 @@ export type Draft = {
 };
 
 export type FromOption = { address: string; label: string };
+/** The ribbon tabs that belong to the email being written. */
+export const COMPOSE_TABS = ["Message", "Insert", "Format text", "Options"] as const;
 
 type FileItem = { filename: string; contentType: string; size: number; data: string };
+type MenuKind = "send" | "sig" | "emoji" | "color" | "highlight";
+type MenuState = { kind: MenuKind; rect: DOMRect } | null;
 
 const MAX = 20 * 1024 * 1024;
 /** Above this, a draft is only saved when the person asks, so large files are not uploaded again and again. */
 const AUTOSAVE_MAX = 5 * 1024 * 1024;
 const AUTOSAVE_AFTER_MS = 8000;
+const FONTS = ["Arial", "Georgia", "Verdana", "Tahoma", "Times New Roman", "Courier New"];
+/** Size names as people know them, mapped to the seven steps the browser offers. */
+const SIZES: [string, string][] = [["10", "2"], ["12", "3"], ["14", "4"], ["18", "5"], ["24", "6"]];
+const COLORS = ["#2A2420", "#B3261E", "#A3431D", "#2C6B3A", "#2F5B8A", "#6B3FA0"];
+const HIGHLIGHTS = ["#FFF200", "#C8F7C5", "#CFE8FF", "#FFD6E7", "#FFE0B2"];
+const EMOJI = "😀 😊 😂 🙂 😉 😍 🤔 😅 😢 😮 👍 👎 🙏 👏 💪 🙌 🎉 🔥 ⭐ ✅ ❌ ⚠️ 💡 📌 📎 📅 ⏰ ✉️ 📞 💬 ❤️ 👋".split(" ");
 
 function toBase64(buf: ArrayBuffer): string {
   let bin = "";
@@ -41,10 +87,36 @@ function toBase64(buf: ArrayBuffer): string {
 }
 
 const clock = (d: Date) => d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+const BLANK = "<div><br></div>";
+const isBlank = (n: Element | null) => !!n && n.tagName === "DIV" && n.innerHTML.toLowerCase() === "<br>";
+
+/** Puts a signature into the body, swaps the one that is there, or (with an empty body) takes it out. */
+function setSignatureIn(root: HTMLElement, body: string) {
+  const have = root.querySelector<HTMLElement>(`[${SIG_ATTR}]`);
+  if (!body.trim()) {
+    if (!have) return;
+    if (isBlank(have.previousElementSibling)) have.previousElementSibling!.remove();
+    have.remove();
+    return;
+  }
+  if (have) {
+    have.innerHTML = linesToHtml(body.trim());
+    return;
+  }
+  const sig = document.createElement("div");
+  sig.setAttribute(SIG_ATTR, "1");
+  sig.innerHTML = linesToHtml(body.trim());
+  // Under what was written and above any quoted original.
+  const quote = root.querySelector(`[${QUOTE_ATTR}]`);
+  const before = quote && isBlank(quote.previousElementSibling) ? quote.previousElementSibling : quote;
+  root.insertBefore(sig, before);
+  if (!isBlank(sig.previousElementSibling)) sig.insertAdjacentHTML("beforebegin", sig.previousElementSibling ? BLANK : BLANK + BLANK);
+}
 
 /**
  * An email being written, shown in the reading pane. Several can be open at once (one tab each);
- * the ones not in front stay mounted so nothing typed is lost.
+ * the ones not in front stay mounted so nothing typed is lost. While it is in front, its commands
+ * (Message, Insert, Format text, Options) are drawn into the ribbon.
  */
 export default function Composer({
   initial,
@@ -53,6 +125,9 @@ export default function Composer({
   fromOptions = [],
   signatures,
   pool,
+  ribbonSlot,
+  ribbonTab,
+  ribbonMode,
   onClose,
   onDone,
   onSubject,
@@ -65,6 +140,10 @@ export default function Composer({
   fromOptions?: FromOption[];
   signatures: SignatureData | null;
   pool: Suggestion[];
+  /** Where in the ribbon this email's commands are drawn. */
+  ribbonSlot: HTMLElement | null;
+  ribbonTab: string;
+  ribbonMode: RibbonMode;
   /** Close the tab. saved tells the screen a draft now sits in Drafts. */
   onClose: (saved: boolean) => void;
   onDone: (mode: "send" | "discard") => void;
@@ -80,28 +159,31 @@ export default function Composer({
   const [to, setTo] = useState<string[]>(() => splitAddresses(initial.to ?? ""));
   const [cc, setCc] = useState<string[]>(() => splitAddresses(initial.cc ?? ""));
   const [bcc, setBcc] = useState<string[]>(() => splitAddresses(initial.bcc ?? ""));
+  const [showCc, setShowCc] = useState(true);
   const [showBcc, setShowBcc] = useState(!!initial.bcc);
+  const [showFrom, setShowFrom] = useState(true);
   const [subject, setSubject] = useState(initial.subject ?? "");
-  const [text, setText] = useState(initial.text ?? "");
+  const [firstHtml] = useState(() => initial.html || initialBodyHtml(initial.text ?? "", ""));
+  const [html, setHtml] = useState(firstHtml);
   const [files, setFiles] = useState<FileItem[]>([]);
+  const [importance, setImportance] = useState<Importance>("normal");
+  const [plain, setPlain] = useState(false);
   const [busy, setBusy] = useState<"" | "send" | "draft" | "discard">("");
   const [error, setError] = useState("");
-  const [menu, setMenu] = useState<"" | "send" | "sig">("");
+  const [menu, setMenu] = useState<MenuState>(null);
   const [savedAt, setSavedAt] = useState<Date | null>(null);
   const [autoOff, setAutoOff] = useState(false);
   /** The signature now in the body: undefined until the defaults have been applied, null for none. */
   const [sigId, setSigId] = useState<number | null | undefined>(initial.draftUid ? null : undefined);
 
-  const body = useRef<HTMLTextAreaElement>(null);
+  const rich = useRef<RichHandle>(null);
   const toRef = useRef<HTMLInputElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const pending = useRef({ to: "", cc: "", bcc: "" });
   const draftUid = useRef<number | undefined>(initial.draftUid);
   const inflight = useRef<Promise<unknown> | null>(null);
-  const forwarded = useRef(0);
-  const sigBody = useRef("");
 
-  const snapshot = () => JSON.stringify([from, to, cc, bcc, subject, text, files.map((f) => f.filename + f.size)]);
+  const snapshot = () => JSON.stringify([from, to, cc, bcc, subject, html, importance, files.map((f) => f.filename + f.size)]);
   /** What the email looked like when it opened (after the signature went in) and at the last save. */
   const opened = useRef<string | null>(initial.draftUid ? snapshot() : null);
   const saved = useRef<string | null>(initial.draftUid ? snapshot() : null);
@@ -112,13 +194,21 @@ export default function Composer({
 
   const mySigs = (signatures?.signatures ?? []).filter((s) => s.mailbox === from.toLowerCase());
 
+  function putSignature(body: string) {
+    const root = rich.current?.root();
+    if (!root) return;
+    setSignatureIn(root, body);
+    rich.current?.changed();
+  }
+
   // Put the default signature in once the signatures have loaded. A draft opened again keeps its text as it is.
   useEffect(() => {
     if (sigId !== undefined || !signatures) return;
     const def = defaultSignature(signatures, from, kind);
-    sigBody.current = def?.body ?? "";
     setSigId(def?.id ?? null);
-    if (def) setText((t) => applySignature(t, "", def.body));
+    if (def) putSignature(def.body);
+    // putSignature works on the page itself; nothing it reads changes between renders.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [signatures, sigId, from, kind]);
   // The opening state is taken after that, so a signature alone does not count as a change.
   useEffect(() => {
@@ -127,10 +217,8 @@ export default function Composer({
 
   useEffect(() => {
     if (!active) return;
-    if (to.length) {
-      body.current?.focus();
-      body.current?.setSelectionRange(0, 0);
-    } else toRef.current?.focus();
+    if (to.length) rich.current?.focus(true);
+    else toRef.current?.focus();
     // Only when the tab comes to the front.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [active]);
@@ -151,7 +239,6 @@ export default function Composer({
           /* skip one that cannot be fetched */
         }
       }
-      forwarded.current = got.length;
       setFiles((f) => [...f, ...got]);
       // Files that came with the forward are part of how the email opened.
       opened.current = null;
@@ -173,18 +260,19 @@ export default function Composer({
     setFiles((cur) => [...cur, ...next]);
   }
 
-  /** The address lists, with anything typed but not yet locked in. */
+  /** The address lists, with anything typed but not yet locked in. A hidden line is not sent to. */
   function lists() {
     const plus = (list: string[], typed: string) => {
       const have = new Set(list.map((a) => a.toLowerCase()));
       return [...list, ...splitAddresses(typed).filter((a) => !have.has(a.toLowerCase()))];
     };
-    return { to: plus(to, pending.current.to), cc: plus(cc, pending.current.cc), bcc: plus(bcc, pending.current.bcc) };
+    return { to: plus(to, pending.current.to), cc: showCc ? plus(cc, pending.current.cc) : [], bcc: showBcc ? plus(bcc, pending.current.bcc) : [] };
   }
 
   const post = useCallback(
     (mode: "send" | "draft" | "discard", l: { to: string[]; cc: string[]; bcc: string[] }) => {
       const own = !from || from.toLowerCase() === me.toLowerCase();
+      const root = rich.current?.root();
       return api<{ ok: boolean; draftUid?: number }>(own ? "/api/send" : `/api/send?mbox=${encodeURIComponent(from)}`, {
         method: "POST",
         body: JSON.stringify({
@@ -194,7 +282,9 @@ export default function Composer({
           cc: mode === "send" ? l.cc : l.cc.filter(isEmail),
           bcc: mode === "send" ? l.bcc : l.bcc.filter(isEmail),
           subject,
-          text,
+          text: root?.innerText ?? "",
+          html: plain || mode === "discard" ? undefined : (root?.innerHTML ?? html),
+          importance,
           inReplyTo: initial.inReplyTo,
           references: initial.references,
           replyToUid: initial.replyToUid,
@@ -205,7 +295,7 @@ export default function Composer({
         }),
       });
     },
-    [from, me, subject, text, files, initial.inReplyTo, initial.references, initial.replyToUid, initial.replyFolder, initial.threadKey],
+    [from, me, subject, html, plain, importance, files, initial.inReplyTo, initial.references, initial.replyToUid, initial.replyFolder, initial.threadKey],
   );
 
   /** Saves the draft to Drafts, replacing the copy saved before. */
@@ -242,7 +332,7 @@ export default function Composer({
 
   async function send() {
     setError("");
-    setMenu("");
+    setMenu(null);
     const l = lists();
     const all = [...l.to, ...l.cc, ...l.bcc];
     if (all.length === 0) return setError("Add at least one recipient.");
@@ -261,7 +351,7 @@ export default function Composer({
 
   async function saveNow() {
     setError("");
-    setMenu("");
+    setMenu(null);
     setBusy("draft");
     await save();
     setBusy("");
@@ -297,12 +387,9 @@ export default function Composer({
   useEffect(() => register(() => closeRef.current()));
 
   function pickSignature(id: number | null) {
-    const next = id === null ? "" : (mySigs.find((s) => s.id === id)?.body ?? "");
-    setText((t) => applySignature(t, sigBody.current, next));
-    sigBody.current = next;
+    putSignature(id === null ? "" : (mySigs.find((s) => s.id === id)?.body ?? ""));
     setSigId(id);
-    setMenu("");
-    body.current?.focus();
+    setMenu(null);
   }
 
   function changeFrom(addr: string) {
@@ -310,15 +397,192 @@ export default function Composer({
     // The other mailbox has its own signatures: swap to its default.
     if (!signatures || initial.draftUid) return;
     const def = defaultSignature(signatures, addr, kind);
-    setText((t) => applySignature(t, sigBody.current, def?.body ?? ""));
-    sigBody.current = def?.body ?? "";
+    putSignature(def?.body ?? "");
     setSigId(def?.id ?? null);
   }
+
+  // ---- ribbon commands
+  const fmt = (command: string, value?: string) => rich.current?.exec(command, value);
+  const openMenu = (k: MenuKind) => (e: React.MouseEvent) => {
+    const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    setMenu((m) => (m?.kind === k ? null : { kind: k, rect }));
+  };
+
+  async function addLink() {
+    const hadSelection = !document.getSelection()?.isCollapsed;
+    const typed = await askText({ title: "Add a link", message: "The selected text becomes the link. With nothing selected, the address itself is added.", placeholder: "https://", confirmLabel: "Add link" });
+    if (!typed?.trim()) return;
+    const url = /^(https?:|mailto:)/i.test(typed.trim()) ? typed.trim() : `https://${typed.trim()}`;
+    if (hadSelection) fmt("createLink", url);
+    else fmt("insertHTML", `<a href="${escapeHtml(url)}">${escapeHtml(url)}</a>&nbsp;`);
+  }
+
+  async function togglePlain() {
+    const root = rich.current?.root();
+    if (!root) return;
+    if (!plain) {
+      if (!(await askConfirm({ title: "Switch to plain text?", message: "Bold, colours, lists and other formatting in this email will be removed.", confirmLabel: "Switch" }))) return;
+      root.innerHTML = linesToHtml(root.innerText.replace(/\n{3,}/g, "\n\n"));
+      // The signature becomes ordinary text, so the menu no longer swaps it.
+      setSigId(null);
+      rich.current?.changed();
+    }
+    setPlain(!plain);
+  }
+
+  function printDraft() {
+    const l = lists();
+    const ok = printEmail(subject, [["From", from], ["To", l.to.join(", ")], ["Cc", l.cc.join(", ")], ["Bcc", l.bcc.join(", ")]], rich.current?.root()?.innerHTML ?? "");
+    if (!ok) setError("The print window was blocked. Allow pop-ups for MailTide and try again.");
+  }
+
+  const sm = 16;
+  const sel = "h-[26px] flex-none rounded-md border border-line-strong bg-white px-1 text-[13px] text-ink disabled:opacity-40";
+  const colorBtn = "flex h-[30px] w-[30px] flex-none flex-col items-center justify-center gap-0.5 rounded-[7px] text-[13px] font-semibold text-ink-soft hover:bg-bg disabled:opacity-40";
+  const basicText = (
+    <Group label="Basic text">
+      <Rows>
+        <>
+          <label className="sr-only" htmlFor={`${uid}font`}>
+            Font
+          </label>
+          <select id={`${uid}font`} disabled={plain} value="" onChange={(e) => e.target.value && fmt("fontName", e.target.value)} className={`${sel} w-[132px]`}>
+            <option value="">Font</option>
+            {FONTS.map((f) => (
+              <option key={f} value={f} style={{ fontFamily: f }}>
+                {f}
+              </option>
+            ))}
+          </select>
+          <label className="sr-only" htmlFor={`${uid}size`}>
+            Font size
+          </label>
+          <select id={`${uid}size`} disabled={plain} value="" onChange={(e) => e.target.value && fmt("fontSize", e.target.value)} className={`${sel} w-[62px]`}>
+            <option value="">Size</option>
+            {SIZES.map(([name, step]) => (
+              <option key={step} value={step}>
+                {name}
+              </option>
+            ))}
+          </select>
+          <IconBtn disabled={plain} icon={<ClearFormat size={sm} />} label="Clear formatting" onClick={() => fmt("removeFormat")} />
+        </>
+        <>
+          <IconBtn disabled={plain} icon={<Bold size={sm} />} label="Bold" onClick={() => fmt("bold")} />
+          <IconBtn disabled={plain} icon={<Italic size={sm} />} label="Italic" onClick={() => fmt("italic")} />
+          <IconBtn disabled={plain} icon={<Underline size={sm} />} label="Underline" onClick={() => fmt("underline")} />
+          <IconBtn disabled={plain} icon={<Strike size={sm} />} label="Strikethrough" onClick={() => fmt("strikeThrough")} />
+          <button disabled={plain} aria-label="Highlight colour" title="Highlight colour" aria-haspopup="menu" onMouseDown={(e) => e.preventDefault()} onClick={openMenu("highlight")} className={colorBtn}>
+            <span className="leading-none">ab</span>
+            <span className="h-[3px] w-4 rounded-sm bg-[#FFF200]" />
+          </button>
+          <button disabled={plain} aria-label="Font colour" title="Font colour" aria-haspopup="menu" onMouseDown={(e) => e.preventDefault()} onClick={openMenu("color")} className={colorBtn}>
+            <span className="leading-none">A</span>
+            <span className="h-[3px] w-4 rounded-sm bg-[#B3261E]" />
+          </button>
+        </>
+      </Rows>
+    </Group>
+  );
+  const paragraph = (
+    <Group label="Paragraph">
+      <Rows>
+        <>
+          <IconBtn disabled={plain} icon={<Bullets size={sm} />} label="Bullets" onClick={() => fmt("insertUnorderedList")} />
+          <IconBtn disabled={plain} icon={<Numbers size={sm} />} label="Numbering" onClick={() => fmt("insertOrderedList")} />
+          <IconBtn disabled={plain} icon={<Outdent size={sm} />} label="Decrease indent" onClick={() => fmt("outdent")} />
+          <IconBtn disabled={plain} icon={<Indent size={sm} />} label="Increase indent" onClick={() => fmt("indent")} />
+        </>
+        <>
+          <IconBtn disabled={plain} icon={<Quote size={sm} />} label="Quote" onClick={() => fmt("formatBlock", "blockquote")} />
+          <IconBtn disabled={plain} icon={<AlignLeft size={sm} />} label="Align left" onClick={() => fmt("justifyLeft")} />
+          <IconBtn disabled={plain} icon={<AlignCenter size={sm} />} label="Centre" onClick={() => fmt("justifyCenter")} />
+          <IconBtn disabled={plain} icon={<AlignRight size={sm} />} label="Align right" onClick={() => fmt("justifyRight")} />
+        </>
+      </Rows>
+    </Group>
+  );
+  const history = (
+    <Group label="Undo">
+      <Rows>
+        <IconBtn icon={<Undo size={sm} />} label="Undo" onClick={() => fmt("undo")} />
+        <IconBtn icon={<Redo size={sm} />} label="Redo" onClick={() => fmt("redo")} />
+      </Rows>
+    </Group>
+  );
+  const tags = (
+    <Group label="Tags">
+      <Rows>
+        <SmallBtn icon={<High size={15} className="text-[#B3261E]" />} label="High importance" pressed={importance === "high"} onClick={() => setImportance(importance === "high" ? "normal" : "high")} />
+        <SmallBtn icon={<Low size={15} className="text-[#2F5B8A]" />} label="Low importance" pressed={importance === "low"} onClick={() => setImportance(importance === "low" ? "normal" : "low")} />
+      </Rows>
+    </Group>
+  );
+  const ribbon =
+    ribbonTab === "Message" ? (
+      <RibbonRow>
+        {history}
+        {basicText}
+        {paragraph}
+        <Group label="Insert">
+          <Rows>
+            <>
+              <SmallBtn icon={<Clip size={15} />} label="Attach file" onClick={() => fileInput.current?.click()} />
+              <SmallBtn disabled={plain} keepFocus icon={<LinkIcon size={15} />} label="Link" onClick={addLink} />
+            </>
+            <>
+              <SmallBtn keepFocus icon={<SignatureIcon size={15} />} label="Signature" caret onClick={openMenu("sig")} />
+              <SmallBtn keepFocus icon={<Emoji size={15} />} label="Emoji" caret onClick={openMenu("emoji")} />
+            </>
+          </Rows>
+        </Group>
+        {tags}
+      </RibbonRow>
+    ) : ribbonTab === "Insert" ? (
+      <RibbonRow>
+        <Group label="Include">
+          <Btn icon={<Clip size={17} />} label="Attach file" onClick={() => fileInput.current?.click()} />
+          <Btn disabled={plain} keepFocus icon={<LinkIcon size={17} />} label="Link" onClick={addLink} />
+          <Btn keepFocus icon={<SignatureIcon size={17} />} label="Signature" caret onClick={openMenu("sig")} />
+          <Btn keepFocus icon={<Emoji size={17} />} label="Emoji" caret onClick={openMenu("emoji")} />
+        </Group>
+      </RibbonRow>
+    ) : ribbonTab === "Format text" ? (
+      <RibbonRow>
+        {history}
+        {basicText}
+        {paragraph}
+      </RibbonRow>
+    ) : ribbonTab === "Options" ? (
+      <RibbonRow>
+        <Group label="Show fields">
+          <Rows>
+            <Check label="Show Bcc" checked={showBcc} onChange={setShowBcc} />
+            <Check label="Show Cc" checked={showCc} onChange={setShowCc} />
+            {fromOptions.length > 1 && <Check label="Show From" checked={showFrom} onChange={setShowFrom} />}
+          </Rows>
+        </Group>
+        {tags}
+        <Group label="Print">
+          <Btn icon={<Print size={17} />} label="Print draft" onClick={printDraft} />
+        </Group>
+        <Group label="Format">
+          <Btn icon={<TextIcon size={17} />} label={plain ? "Switch to formatted text" : "Switch to plain text"} pressed={plain} onClick={togglePlain} />
+        </Group>
+        <Group label="Save">
+          <Btn icon={<Save size={17} />} label={busy === "draft" ? "Saving..." : "Save draft"} disabled={!!busy} onClick={saveNow} />
+        </Group>
+      </RibbonRow>
+    ) : null;
 
   const status = busy === "draft" ? "Saving draft..." : savedAt ? `Draft saved at ${clock(savedAt)}` : total > AUTOSAVE_MAX && unsaved ? "Not saved yet (large attachments)" : "";
   const title = initial.replyToUid ? "Reply" : subject.startsWith("Fwd") ? "Forward" : "New email";
   const iconBtn = "flex h-9 w-9 items-center justify-center rounded-lg text-ink-soft hover:bg-bg hover:text-ink disabled:opacity-40";
-  const menuItem = "flex h-9 w-full items-center gap-2 rounded-[7px] px-2.5 text-left text-sm text-ink hover:bg-paper";
+  const tick = (on: boolean) => (
+    <span className={`flex text-orange-text ${on ? "" : "invisible"}`}>
+      <CheckIcon size={16} />
+    </span>
+  );
 
   return (
     <section
@@ -326,11 +590,90 @@ export default function Composer({
       className={`mx-2.5 min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-line bg-white ${active ? "flex" : "hidden"}`}
       onKeyDown={(e) => {
         if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) send();
-        if (e.key === "Escape") setMenu("");
+        if (e.key === "Escape") setMenu(null);
       }}
     >
+      {active && ribbonSlot && ribbon && createPortal(<RibbonModeContext.Provider value={ribbonMode}>{ribbon}</RibbonModeContext.Provider>, ribbonSlot)}
+      <input ref={fileInput} type="file" multiple className="hidden" onChange={(e) => { addFiles(e.target.files); e.target.value = ""; }} />
+
+      {active && menu?.kind === "send" && (
+        <Menu anchor={menu.rect} onClose={() => setMenu(null)} label="Send options" width={200}>
+          <button role="menuitem" className={menuItem} onClick={send}>
+            Send
+          </button>
+          <button role="menuitem" className={menuItem} onClick={saveNow}>
+            Save draft
+          </button>
+        </Menu>
+      )}
+      {active && menu?.kind === "sig" && (
+        <Menu anchor={menu.rect} onClose={() => setMenu(null)} label="Signatures" width={260}>
+          {mySigs.map((s) => (
+            <button key={s.id} role="menuitemradio" aria-checked={sigId === s.id} className={menuItem} onClick={() => pickSignature(s.id)}>
+              {tick(sigId === s.id)}
+              <span className="flex-1 truncate">{s.name}</span>
+              {s.team && <span className="flex-none rounded-[5px] bg-[#DDE7F3] px-1.5 text-[11px] font-semibold text-[#2F5B8A]">Team</span>}
+            </button>
+          ))}
+          {mySigs.length > 0 && (
+            <button role="menuitemradio" aria-checked={!sigId} className={menuItem} onClick={() => pickSignature(null)}>
+              {tick(!sigId)}
+              No signature
+            </button>
+          )}
+          {mySigs.length === 0 && <span className="px-2.5 py-2 text-[13px] text-muted">{signatures?.ready === false ? "Signatures are not available yet." : "No signatures for this address yet."}</span>}
+          <span className="my-1 h-px flex-none bg-line" />
+          <a role="menuitem" href="/settings/signatures" target="_blank" rel="noreferrer" className={`${menuItem} pl-[34px]`}>
+            Signatures...
+          </a>
+        </Menu>
+      )}
+      {active && menu?.kind === "emoji" && (
+        <Menu anchor={menu.rect} onClose={() => setMenu(null)} label="Emoji" width={292}>
+          <div className="grid grid-cols-8 gap-0.5">
+            {EMOJI.map((e) => (
+              <button key={e} role="menuitem" aria-label={`Insert ${e}`} onClick={() => rich.current?.insertText(e)} className="flex h-[34px] w-[34px] items-center justify-center rounded-md text-xl hover:bg-paper">
+                {e}
+              </button>
+            ))}
+          </div>
+        </Menu>
+      )}
+      {active && (menu?.kind === "color" || menu?.kind === "highlight") && (
+        <Menu anchor={menu.rect} onClose={() => setMenu(null)} label={menu.kind === "color" ? "Font colour" : "Highlight colour"} width={230}>
+          <div className="flex flex-wrap gap-1.5 p-1">
+            {(menu.kind === "color" ? COLORS : HIGHLIGHTS).map((c) => (
+              <button
+                key={c}
+                role="menuitem"
+                aria-label={`Colour ${c}`}
+                title={c}
+                style={{ background: c }}
+                className="h-7 w-7 flex-none rounded-md border border-line-strong"
+                onClick={() => {
+                  fmt(menu.kind === "color" ? "foreColor" : "hiliteColor", c);
+                  setMenu(null);
+                }}
+              />
+            ))}
+            {menu.kind === "highlight" && (
+              <button
+                role="menuitem"
+                className="h-7 flex-none rounded-md border border-line-strong px-2 text-[12.5px]"
+                onClick={() => {
+                  fmt("hiliteColor", "transparent");
+                  setMenu(null);
+                }}
+              >
+                None
+              </button>
+            )}
+          </div>
+        </Menu>
+      )}
+
       <div className="flex flex-none items-center gap-1.5 border-b border-line px-3.5 py-2.5">
-        <div className="relative flex flex-none">
+        <div className="flex flex-none">
           <button disabled={!!busy} onClick={send} className="flex h-9 items-center gap-2 rounded-l-lg bg-orange px-3.5 text-sm font-semibold text-white hover:bg-orange-press disabled:opacity-60">
             <Send size={16} /> {busy === "send" ? "Sending..." : "Send"}
           </button>
@@ -338,57 +681,20 @@ export default function Composer({
             disabled={!!busy}
             aria-label="More send options"
             aria-haspopup="menu"
-            aria-expanded={menu === "send"}
-            onClick={() => setMenu(menu === "send" ? "" : "send")}
+            aria-expanded={menu?.kind === "send"}
+            onClick={openMenu("send")}
             className="flex h-9 w-8 items-center justify-center rounded-r-lg border-l border-white/45 bg-orange text-white hover:bg-orange-press disabled:opacity-60"
           >
             <ChevronDown size={14} />
           </button>
-          {menu === "send" && (
-            <div role="menu" className="absolute left-0 top-full z-30 mt-1 flex w-[200px] flex-col rounded-[10px] border border-line-strong bg-white p-1.5 shadow-[0_14px_36px_rgba(46,36,28,.2)]">
-              <button role="menuitem" className={menuItem} onClick={send}>
-                Send
-              </button>
-              <button role="menuitem" className={menuItem} onClick={saveNow}>
-                Save draft
-              </button>
-            </div>
-          )}
         </div>
-        <input ref={fileInput} type="file" multiple className="hidden" onChange={(e) => { addFiles(e.target.files); e.target.value = ""; }} />
-        <button onClick={() => fileInput.current?.click()} className="ml-1 flex h-9 items-center gap-1.5 rounded-lg px-2.5 text-[13.5px] text-ink hover:bg-bg">
-          <Clip size={17} /> Attach file
-        </button>
-        <div className="relative">
-          <button aria-haspopup="menu" aria-expanded={menu === "sig"} onClick={() => setMenu(menu === "sig" ? "" : "sig")} className="flex h-9 items-center gap-1.5 rounded-lg px-2.5 text-[13.5px] text-ink hover:bg-bg">
-            <SignatureIcon size={17} /> Signature <ChevronDown size={12} />
-          </button>
-          {menu === "sig" && (
-            <div role="menu" aria-label="Signatures" className="absolute left-0 top-full z-30 mt-1 flex w-[240px] flex-col rounded-[10px] border border-line-strong bg-white p-1.5 shadow-[0_14px_36px_rgba(46,36,28,.2)]">
-              {mySigs.map((s) => (
-                <button key={s.id} role="menuitemradio" aria-checked={sigId === s.id} className={menuItem} onClick={() => pickSignature(s.id)}>
-                  <span className={`flex text-orange-text ${sigId === s.id ? "" : "invisible"}`}>
-                    <Check size={16} />
-                  </span>
-                  <span className="truncate">{s.name}</span>
-                </button>
-              ))}
-              {mySigs.length > 0 && (
-                <button role="menuitemradio" aria-checked={!sigId} className={menuItem} onClick={() => pickSignature(null)}>
-                  <span className={`flex text-orange-text ${!sigId ? "" : "invisible"}`}>
-                    <Check size={16} />
-                  </span>
-                  No signature
-                </button>
-              )}
-              {mySigs.length === 0 && <span className="px-2.5 py-2 text-[13px] text-muted">{signatures?.ready === false ? "Signatures are not available yet." : "You have no signatures for this address yet."}</span>}
-              <span className="my-1 h-px bg-line" />
-              <a role="menuitem" href="/settings/signatures" target="_blank" rel="noreferrer" className={`${menuItem} pl-[34px] no-underline`}>
-                Signatures...
-              </a>
-            </div>
-          )}
-        </div>
+        {importance !== "normal" && (
+          <span className={`ml-2 flex items-center gap-1 text-[12.5px] font-semibold ${importance === "high" ? "text-[#B3261E]" : "text-[#2F5B8A]"}`}>
+            {importance === "high" ? <High size={14} /> : <Low size={14} />}
+            {importance === "high" ? "High importance" : "Low importance"}
+          </span>
+        )}
+        {plain && <span className="ml-2 text-[12.5px] text-muted">Plain text</span>}
         <span className="flex-1" />
         <span className="hidden text-xs text-muted xl:inline">Ctrl+Enter to send</span>
         <button disabled={!!busy} onClick={discard} aria-label="Discard this email" title="Discard" className={iconBtn}>
@@ -398,7 +704,7 @@ export default function Composer({
 
       <div className="scroll-thin flex min-h-0 flex-1 flex-col overflow-y-auto">
         <div className="flex flex-none flex-col gap-2.5 px-4 pt-3">
-          {fromOptions.length > 1 && (
+          {fromOptions.length > 1 && showFrom && (
             <div className="flex items-center gap-3">
               <label htmlFor={`${uid}from`} className="flex h-[34px] w-[60px] flex-none items-center justify-center rounded-[7px] border border-line-strong bg-white text-[13.5px] font-semibold text-ink">
                 From
@@ -428,7 +734,7 @@ export default function Composer({
               )
             }
           />
-          <Recipients label="Cc" value={cc} onChange={setCc} onPending={(t) => (pending.current.cc = t)} pool={pool} me={me} />
+          {showCc && <Recipients label="Cc" value={cc} onChange={setCc} onPending={(t) => (pending.current.cc = t)} pool={pool} me={me} />}
           {showBcc && <Recipients label="Bcc" value={bcc} onChange={setBcc} onPending={(t) => (pending.current.bcc = t)} pool={pool} me={me} />}
           <div className="flex items-center gap-3 border-b border-line pb-1.5">
             <label htmlFor={`${uid}subject`} className="sr-only">
@@ -440,17 +746,7 @@ export default function Composer({
             </span>
           </div>
         </div>
-        <label htmlFor={`${uid}body`} className="sr-only">
-          Message
-        </label>
-        <textarea
-          id={`${uid}body`}
-          ref={body}
-          value={text}
-          onChange={(e) => setText(e.target.value)}
-          className="min-h-[220px] flex-1 resize-none px-4 py-3 text-[14.5px] leading-relaxed text-ink outline-none focus-visible:outline-none"
-          placeholder="Write your message"
-        />
+        <RichText ref={rich} initialHtml={firstHtml} onChange={setHtml} label="Message" />
         {files.length > 0 && (
           <div className="flex flex-none flex-wrap gap-2 px-4 pb-3">
             {files.map((f, i) => (

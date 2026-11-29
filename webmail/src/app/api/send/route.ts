@@ -5,7 +5,7 @@ import { authed, fail, json } from "@/lib/http";
 import { withImap } from "@/lib/imap";
 import { folderFor } from "@/lib/folders";
 import { config } from "@/lib/config";
-import { textToHtml } from "@/lib/mail";
+import { cleanOutgoing, textToHtml } from "@/lib/mail";
 import { boxFor } from "@/lib/shared";
 import { hasDb, q } from "@/lib/db";
 
@@ -17,6 +17,9 @@ const Body = z.object({
   bcc: z.array(Addr).max(100).default([]),
   subject: z.string().max(998).default(""),
   text: z.string().max(2_000_000).default(""),
+  /** The formatted body from the composer. Without it the text is sent as written. */
+  html: z.string().max(2_000_000).optional(),
+  importance: z.enum(["normal", "high", "low"]).default("normal"),
   fromName: z.string().max(200).optional(),
   inReplyTo: z.string().max(998).optional(),
   references: z.array(z.string().max(998)).max(100).optional(),
@@ -63,7 +66,10 @@ export const POST = authed(async (user, req: Request) => {
   if (files.reduce((s, f) => s + f.content.length, 0) > MAX_ATTACH) return fail("Attachments can be up to 20 MB in total.");
 
   const from = shared ? { name: shared.name, address: box.email } : b.fromName ? { name: b.fromName, address: user.email } : user.email;
-  if (shared?.options?.sentByLine && b.mode === "send") b.text = `${b.text}\n\nSent by ${user.name || user.email}`;
+  const sentBy = shared?.options?.sentByLine && b.mode === "send" ? `Sent by ${user.name || user.email}` : "";
+  if (sentBy) b.text = `${b.text}\n\n${sentBy}`;
+  const bodyHtml = b.html ? cleanOutgoing(b.html) + (sentBy ? `<div><br></div><div>${textToHtml(sentBy)}</div>` : "") : textToHtml(b.text);
+  const priority: Record<string, string> = b.importance === "high" ? { Importance: "high", "X-Priority": "1 (Highest)" } : b.importance === "low" ? { Importance: "low", "X-Priority": "5 (Lowest)" } : {};
   const mail = {
     from,
     to: b.to,
@@ -71,11 +77,11 @@ export const POST = authed(async (user, req: Request) => {
     bcc: b.bcc,
     subject: b.subject,
     text: b.text,
-    html: `<div style="font-family:Arial,sans-serif;font-size:14px;line-height:1.55">${textToHtml(b.text)}</div>`,
+    html: `<div style="font-family:Arial,sans-serif;font-size:14px;line-height:1.55">${bodyHtml}</div>`,
     inReplyTo: b.inReplyTo,
     references: b.references,
     attachments: files,
-    headers: { "X-Mailer": "MailTide by Sentire", ...(shared ? { "X-MailTide-Sent-By": user.email } : {}) },
+    headers: { "X-Mailer": "MailTide by Sentire", ...priority, ...(shared ? { "X-MailTide-Sent-By": user.email } : {}) },
   };
   const node = new MailComposer(mail).compile();
   // Drafts keep their Bcc line so it is still there when the draft is opened again.

@@ -5,6 +5,7 @@ import {
   avatarColors,
   dateGroup,
   displayName,
+  longDate,
   initials,
   shortDate,
   type Folder,
@@ -17,7 +18,16 @@ import {
   Calendar as CalendarIcon,
   ChevronDown,
   ChevronRight,
+  ChevronUp,
   Clip,
+  Download,
+  Feedback,
+  Keyboard,
+  PaneIcon,
+  Print,
+  Pulse,
+  RibbonIcon,
+  Signature,
   Close,
   EnvelopeOpen,
   Folder as FolderIcon,
@@ -35,8 +45,10 @@ import {
 } from "./Icons";
 import { Shell } from "./Shell";
 import Reader, { forwardDraft, replyDraft } from "./Reader";
-import Composer, { type Draft, type FromOption } from "./Composer";
-import type { SignatureData, Suggestion } from "@/lib/compose";
+import Composer, { COMPOSE_TABS, type Draft, type FromOption } from "./Composer";
+import { linesToHtml, unwrapSent, type SignatureData, type Suggestion } from "@/lib/compose";
+import { printEmail } from "@/lib/print";
+import { Btn, Group, RibbonModeContext, RibbonRow, Rows, type RibbonMode } from "./Ribbon";
 
 /** An email being written. Each one has a tab under the reading pane. */
 type OpenDraft = { id: number; draft: Draft; subject: string; savedUid?: number };
@@ -80,8 +92,10 @@ export default function MailApp({ email, build }: { email: string; build: string
   const [notReplied, setNotReplied] = useState(false);
   const box = useCallback((u: string) => (mbox ? `${u}${u.includes("?") ? "&" : "?"}mbox=${encodeURIComponent(mbox)}` : u), [mbox]);
   const sharedBox = shared.find((x) => x.address === mbox) || null;
-  const [tab, setTab] = useState<"Home" | "View" | "Help">("Home");
-  const [newMenu, setNewMenu] = useState(false);
+  const [tab, setTab] = useState("Home");
+  const [ribbonMode, setRibbonMode] = useState<RibbonMode>("classic");
+  const [ribbonSlot, setRibbonSlot] = useState<HTMLDivElement | null>(null);
+  const [showKeys, setShowKeys] = useState(false);
   const [paneOpen, setPaneOpen] = useState(true);
   const [favOpen, setFavOpen] = useState(true);
   const [acctOpen, setAcctOpen] = useState(true);
@@ -91,6 +105,7 @@ export default function MailApp({ email, build }: { email: string; build: string
   useEffect(() => {
     try {
       setGroupingState(localStorage.getItem("mt.grouping") !== "0");
+      if (localStorage.getItem("mt.ribbon") === "simplified") setRibbonMode("simplified");
     } catch {
       /* storage can be blocked; keep the default */
     }
@@ -99,6 +114,15 @@ export default function MailApp({ email, build }: { email: string; build: string
     setGroupingState(v);
     try {
       localStorage.setItem("mt.grouping", v ? "1" : "0");
+    } catch {
+      /* ignore */
+    }
+  };
+  const toggleRibbon = () => {
+    const next: RibbonMode = ribbonMode === "classic" ? "simplified" : "classic";
+    setRibbonMode(next);
+    try {
+      localStorage.setItem("mt.ribbon", next);
     } catch {
       /* ignore */
     }
@@ -210,6 +234,7 @@ export default function MailApp({ email, build }: { email: string; build: string
     const id = ++draftSeq.current;
     setDrafts((ds) => [...ds, { id, draft: d, subject: d.subject ?? "", savedUid: d.draftUid }]);
     setActiveDraft(id);
+    setTab("Message");
     setDrawer(false);
     // The people to suggest are fetched once, the first time an email is written.
     if (!peopleAsked.current) {
@@ -396,6 +421,31 @@ export default function MailApp({ email, build }: { email: string; build: string
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [rows, selected, activeDraft, act, open_, mbox]);
 
+  // The writing tabs exist only while an email being written is in front.
+  const composing = activeDraft !== null;
+  const ribbonTabs = ["File", "Home", "View", "Help", ...(composing ? COMPOSE_TABS : [])];
+  const shownTab = ribbonTabs.includes(tab) ? tab : "Home";
+  const composeTabShown = (COMPOSE_TABS as readonly string[]).includes(shownTab);
+
+  function printOpen() {
+    if (!message) return;
+    const names = (l: { name: string; address: string }[]) => l.map((a) => (a.name ? `${a.name} <${a.address}>` : a.address)).join(", ");
+    const ok = printEmail(message.subject, [["From", names(message.from)], ["To", names(message.to)], ["Cc", names(message.cc)], ["Date", longDate(message.date)]], message.html || linesToHtml(message.text));
+    if (!ok) flash("The print window was blocked. Allow pop-ups for MailTide and try again.", "error");
+  }
+  function saveAsFile() {
+    if (message) window.location.href = box(`/api/messages/${message.uid}?folder=${encodeURIComponent(message.folder)}&raw=1`);
+  }
+  async function checkConnection() {
+    try {
+      await api("/api/health");
+      await api(box(`/api/poll?folder=${encodeURIComponent(folder)}`));
+      flash(`Connected. MailTide ${build} reaches the mail server.`);
+    } catch (e) {
+      flash(`Not connected: ${(e as Error).message}`, "error");
+    }
+  }
+
   const pages = Math.max(1, Math.ceil(total / pageSize));
   const inboxUnseen = folders.find((f) => f.role === "inbox")?.unseen ?? 0;
   const allChecked = rows.length > 0 && rows.every((r) => checked.has(r.uid));
@@ -506,123 +556,131 @@ export default function MailApp({ email, build }: { email: string; build: string
         placeholder: "Search mail",
       }}
     >
-      {/* Ribbon */}
-      <div className="mx-2.5 mt-2 flex flex-none flex-col gap-0.5 rounded-xl border border-line bg-white px-2 pb-1.5 pt-1">
-        <div role="tablist" aria-label="Ribbon" className="flex gap-1 text-[13.5px]">
-          {(["Home", "View", "Help"] as const).map((t) => (
+      {/* Ribbon: File, Home, View and Help always; Message, Insert, Format text and Options while an email is being written. */}
+      <RibbonModeContext.Provider value={ribbonMode}>
+        <div className="mx-2.5 mt-2 flex flex-none flex-col rounded-xl border border-line bg-white px-2 pb-1 pt-0.5">
+          <div className="flex items-center gap-0.5">
             <button
-              key={t}
-              role="tab"
-              aria-selected={tab === t}
-              onClick={() => setTab(t)}
-              className={`px-2.5 py-1.5 ${tab === t ? "font-semibold shadow-[inset_0_-2px_0_#E8693A]" : "text-muted hover:text-ink"}`}
+              onClick={() => (window.innerWidth < 1024 ? setDrawer(true) : setPaneOpen((v) => !v))}
+              aria-label="Show or hide the folder pane"
+              title="Show or hide the folder pane"
+              className="flex h-[34px] w-9 flex-none items-center justify-center rounded-lg text-ink-soft hover:bg-bg"
             >
-              {t}
+              <Menu size={18} />
             </button>
-          ))}
-          <button onClick={() => setDrawer(true)} aria-label="Open folders" className="ml-auto rounded-lg px-2 text-ink lg:hidden">
-            <Menu size={18} />
-          </button>
-        </div>
-        <div className="scroll-thin flex items-center gap-0.5 overflow-x-auto whitespace-nowrap">
-          {tab === "Home" && (
-            <>
-              <div className="relative flex flex-none">
-                <button onClick={() => compose({})} className="flex h-[34px] items-center gap-1.5 rounded-l-lg bg-orange pl-3 pr-2.5 text-[13.5px] font-semibold text-white hover:bg-orange-press">
-                  <Pen size={16} /> New email
-                </button>
+            <div role="tablist" aria-label="Ribbon" className="scroll-thin flex min-w-0 gap-0.5 overflow-x-auto whitespace-nowrap text-sm">
+              {ribbonTabs.map((t) => (
                 <button
-                  aria-label="More new items"
-                  aria-expanded={newMenu}
-                  onClick={() => setNewMenu((v) => !v)}
-                  className="flex h-[34px] items-center rounded-r-lg border-l border-white/40 bg-orange px-2 text-white hover:bg-orange-press"
+                  key={t}
+                  role="tab"
+                  aria-selected={shownTab === t}
+                  onClick={() => setTab(t)}
+                  className={`flex-none px-2.5 py-[7px] ${shownTab === t ? "font-semibold shadow-[inset_0_-2px_0_#E8693A]" : "text-muted hover:text-ink"}`}
                 >
-                  <ChevronDown size={14} />
+                  {t}
                 </button>
-              </div>
-              <Sep />
-              <RibbonBtn disabled={!targets.length} onClick={() => act("trash", targets)} icon={<Trash size={17} />}>
-                {role === "trash" ? "Delete for good" : "Delete"}
-              </RibbonBtn>
-              {role !== "archive" && (
-                <RibbonBtn disabled={!targets.length} onClick={() => act("archive", targets)} icon={<Archive size={17} />}>
-                  Archive
-                </RibbonBtn>
-              )}
-              <RibbonBtn disabled={!targets.length} onClick={() => act(role === "junk" ? "notspam" : "spam", targets)} icon={<Spam size={17} />}>
-                {role === "junk" ? "Not spam" : "Spam"}
-              </RibbonBtn>
-              <label className="sr-only" htmlFor="mt-move">
-                Move to folder
-              </label>
-              <span className="flex h-[34px] flex-none items-center gap-1.5 rounded-lg px-2 text-[13.5px] text-ink">
-                <FolderIcon size={17} />
-                <select
-                  id="mt-move"
-                  value=""
-                  disabled={!targets.length}
-                  onChange={(e) => e.target.value && act("move", targets, e.target.value)}
-                  className="bg-transparent text-[13.5px] outline-none disabled:opacity-40"
-                >
-                  <option value="">Move to</option>
-                  {moveTargets.map((f) => (
-                    <option key={f.path} value={f.path}>
-                      {f.name}
-                    </option>
-                  ))}
-                </select>
-              </span>
-              <Sep />
-              <RibbonBtn disabled={!message} onClick={() => message && compose(replyDraft(latestFromOthers(), email, false))} icon={<Reply size={17} />}>
-                Reply
-              </RibbonBtn>
-              <RibbonBtn disabled={!message} onClick={() => message && compose(replyDraft(latestFromOthers(), email, true))} icon={<ReplyAll size={17} />}>
-                Reply all
-              </RibbonBtn>
-              <RibbonBtn disabled={!message} onClick={() => message && compose(forwardDraft(message))} icon={<Forward size={17} />}>
-                Forward
-              </RibbonBtn>
-              <Sep />
-              <RibbonBtn disabled={!targets.length} onClick={() => act(allTargetsRead ? "unread" : "read", targets)} icon={<EnvelopeOpen size={17} />}>
-                {allTargetsRead ? "Mark unread" : "Mark read"}
-              </RibbonBtn>
-              <RibbonBtn disabled={!targets.length} onClick={() => act(allTargetsStarred ? "unflag" : "flag", targets)} icon={<Star size={17} filled={allTargetsStarred} />}>
-                {allTargetsStarred ? "Unstar" : "Star"}
-              </RibbonBtn>
-            </>
-          )}
-          {tab === "View" && (
-            <>
-              <RibbonBtn onClick={() => setPaneOpen((v) => !v)} icon={<Menu size={17} />}>
-                {paneOpen ? "Hide folder pane" : "Show folder pane"}
-              </RibbonBtn>
-              <RibbonBtn onClick={() => setGrouping(!grouping)} icon={<EnvelopeOpen size={17} />}>
-                {grouping ? "Show emails one by one" : "Group into conversations"}
-              </RibbonBtn>
-              <RibbonBtn onClick={() => { loadList(); loadFolders(); }} icon={<Refresh size={17} />}>
-                Refresh
-              </RibbonBtn>
-            </>
-          )}
-          {tab === "Help" && (
-            <span className="flex h-[34px] items-center px-2 text-[13px] text-ink-soft">
-              Shortcuts: c new email, / search, j and k next and previous, e archive, # delete. MailTide {build}
-            </span>
-          )}
-        </div>
-        {newMenu && (
-          <div className="relative">
-            <div className="absolute left-0 top-1 z-20 flex w-[200px] flex-col rounded-xl border border-line bg-white p-1.5 shadow-lg">
-              <button onClick={() => { setNewMenu(false); compose({}); }} className="flex items-center gap-2.5 rounded-lg px-3 py-2 text-left text-sm hover:bg-paper">
-                <Mail size={16} /> Email
-              </button>
-              <a href="/calendar?new=1" className="flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm text-ink no-underline hover:bg-paper">
-                <CalendarIcon size={16} /> Event
-              </a>
+              ))}
             </div>
           </div>
-        )}
-      </div>
+          <div className="flex items-end gap-1.5">
+            <div className="scroll-thin flex min-w-0 flex-1 overflow-x-auto">
+              {shownTab === "File" && (
+                <RibbonRow>
+                  <Group label="This email">
+                    <Btn disabled={!message} icon={<Print size={17} />} label="Print" onClick={printOpen} />
+                    <Btn disabled={!message} icon={<Download size={17} />} label="Save as .eml" onClick={saveAsFile} />
+                  </Group>
+                  <Group label="Account">
+                    <Btn icon={<Signature size={17} />} label="Signatures" onClick={() => (window.location.href = "/settings/signatures")} />
+                  </Group>
+                </RibbonRow>
+              )}
+              {shownTab === "Home" && (
+                <RibbonRow>
+                  <Group label="New">
+                    <Btn primary icon={<Pen size={17} />} label="New email" onClick={() => compose({})} />
+                    <Btn icon={<CalendarIcon size={17} />} label="New event" onClick={() => (window.location.href = "/calendar?new=1")} />
+                  </Group>
+                  <Group label="Delete">
+                    <Btn disabled={!targets.length} icon={<Trash size={17} />} label={role === "trash" ? "Delete for good" : "Delete"} onClick={() => act("trash", targets)} />
+                    {role !== "archive" && <Btn disabled={!targets.length} icon={<Archive size={17} />} label="Archive" onClick={() => act("archive", targets)} />}
+                    <Btn disabled={!targets.length} icon={<Spam size={17} />} label={role === "junk" ? "Not spam" : "Spam"} onClick={() => act(role === "junk" ? "notspam" : "spam", targets)} />
+                  </Group>
+                  <Group label="Respond">
+                    <Btn disabled={!message} icon={<Reply size={17} />} label="Reply" onClick={() => message && compose(replyDraft(latestFromOthers(), email, false))} />
+                    <Btn disabled={!message} icon={<ReplyAll size={17} />} label="Reply all" onClick={() => message && compose(replyDraft(latestFromOthers(), email, true))} />
+                    <Btn disabled={!message} icon={<Forward size={17} />} label="Forward" onClick={() => message && compose(forwardDraft(message))} />
+                  </Group>
+                  <Group label="Move">
+                    <Rows>
+                      <span className="flex h-[30px] flex-none items-center gap-1.5 rounded-lg px-1.5 text-[13.5px] text-ink">
+                        <FolderIcon size={17} />
+                        <label className="sr-only" htmlFor="mt-move">
+                          Move to folder
+                        </label>
+                        <select
+                          id="mt-move"
+                          value=""
+                          disabled={!targets.length}
+                          onChange={(e) => e.target.value && act("move", targets, e.target.value)}
+                          className="bg-transparent text-[13.5px] outline-none disabled:opacity-40"
+                        >
+                          <option value="">Move to</option>
+                          {moveTargets.map((f) => (
+                            <option key={f.path} value={f.path}>
+                              {f.name}
+                            </option>
+                          ))}
+                        </select>
+                      </span>
+                    </Rows>
+                  </Group>
+                  <Group label="Tags">
+                    <Btn disabled={!targets.length} icon={<EnvelopeOpen size={17} />} label={allTargetsRead ? "Mark unread" : "Mark read"} onClick={() => act(allTargetsRead ? "unread" : "read", targets)} />
+                    <Btn disabled={!targets.length} icon={<Star size={17} filled={allTargetsStarred} />} label={allTargetsStarred ? "Unstar" : "Star"} onClick={() => act(allTargetsStarred ? "unflag" : "flag", targets)} />
+                  </Group>
+                  <Group label="Print">
+                    <Btn disabled={!message} icon={<Print size={17} />} label="Print" onClick={printOpen} />
+                  </Group>
+                </RibbonRow>
+              )}
+              {shownTab === "View" && (
+                <RibbonRow>
+                  <Group label="Messages">
+                    <Btn pressed={grouping} icon={<EnvelopeOpen size={17} />} label="Conversations" title={grouping ? "Replies show as one row. Click to show emails one by one." : "Click to group replies into conversations."} onClick={() => setGrouping(!grouping)} />
+                    <Btn icon={<Refresh size={17} />} label="Sync" onClick={() => { loadList(); loadFolders(); }} />
+                  </Group>
+                  <Group label="Layout">
+                    <Btn icon={<RibbonIcon size={17} />} label={ribbonMode === "classic" ? "Simplified ribbon" : "Classic ribbon"} onClick={toggleRibbon} />
+                    <Btn pressed={paneOpen} icon={<PaneIcon size={17} />} label="Folder pane" onClick={() => setPaneOpen((v) => !v)} />
+                  </Group>
+                </RibbonRow>
+              )}
+              {shownTab === "Help" && (
+                <RibbonRow>
+                  <Group label="Help">
+                    <Btn pressed={showKeys} icon={<Keyboard size={17} />} label="Keyboard shortcuts" onClick={() => setShowKeys((v) => !v)} />
+                    <Btn icon={<Feedback size={17} />} label="Send feedback" onClick={() => compose({ to: "support@sentire.solutions", subject: "MailTide feedback" })} />
+                    <Btn icon={<Pulse size={17} />} label="Connection check" onClick={checkConnection} />
+                  </Group>
+                  <span className="flex flex-none items-center self-center px-2 text-[13px] text-ink-soft">
+                    {showKeys ? "c new email, / search, j and k next and previous, e archive, # delete, Ctrl+Enter send." : `MailTide ${build}`}
+                  </span>
+                </RibbonRow>
+              )}
+              <div ref={setRibbonSlot} className={composeTabShown ? "flex min-w-0 flex-1" : "hidden"} />
+            </div>
+            <button
+              onClick={toggleRibbon}
+              aria-label={ribbonMode === "classic" ? "Collapse the ribbon to one line" : "Expand the ribbon"}
+              title={ribbonMode === "classic" ? "Collapse the ribbon" : "Expand the ribbon"}
+              className="mb-0.5 flex h-[30px] w-[30px] flex-none items-center justify-center rounded-[7px] text-ink-soft hover:bg-bg"
+            >
+              {ribbonMode === "classic" ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
+            </button>
+          </div>
+        </div>
+      </RibbonModeContext.Provider>
 
       <div className="mt-2 flex min-h-0 flex-1">
         {/* Folder pane */}
@@ -633,9 +691,6 @@ export default function MailApp({ email, build }: { email: string; build: string
             drawer ? "flex translate-x-0" : "flex -translate-x-full"
           } ${paneOpen ? "" : "lg:hidden"}`}
         >
-          <button onClick={() => (drawer ? setDrawer(false) : setPaneOpen(false))} aria-label="Collapse folders" className="mb-1 ml-1 flex h-9 w-9 items-center justify-center rounded-lg hover:bg-white/70">
-            <Menu size={18} />
-          </button>
           {folders.length === 0 && <span className="px-3 py-2 text-[13px] text-muted">Loading folders...</span>}
           {!mbox && favorites.length > 0 && section("Favorites", favOpen, () => setFavOpen((v) => !v))}
           {!mbox && favOpen && favorites.map((f) => folderButton(f, `fav:${f.path}`))}
@@ -663,12 +718,6 @@ export default function MailApp({ email, build }: { email: string; build: string
             );
           })}
         </nav>
-        {!paneOpen && (
-          <button onClick={() => setPaneOpen(true)} aria-label="Show folders" className="ml-1 hidden h-9 w-9 flex-none items-center justify-center rounded-lg hover:bg-white/70 lg:flex">
-            <Menu size={18} />
-          </button>
-        )}
-
         {/* Message list */}
         <section
           aria-label="Message list"
@@ -893,6 +942,9 @@ export default function MailApp({ email, build }: { email: string; build: string
               fromOptions={fromOptions}
               signatures={signatures}
               pool={people}
+              ribbonSlot={ribbonSlot}
+              ribbonTab={shownTab}
+              ribbonMode={ribbonMode}
               register={(fn) => closers.current.set(d.id, fn)}
               onSubject={(subject) => setDrafts((ds) => (ds.some((x) => x.id === d.id && x.subject !== subject) ? ds.map((x) => (x.id === d.id ? { ...x, subject } : x)) : ds))}
               onSaved={(uid) => {
@@ -1005,6 +1057,7 @@ export default function MailApp({ email, build }: { email: string; build: string
         cc: m.cc.map((a) => a.address).join(", "),
         subject: m.subject === "(no subject)" ? "" : m.subject,
         text: m.text,
+        html: m.html ? unwrapSent(m.html) : undefined,
         draftUid: uid,
         inReplyTo: undefined,
       });
@@ -1012,23 +1065,6 @@ export default function MailApp({ email, build }: { email: string; build: string
       flash((e as Error).message, "error");
     }
   }
-}
-
-function Sep() {
-  return <span className="mx-1 h-[22px] w-px flex-none bg-line-strong" />;
-}
-
-function RibbonBtn({ children, onClick, icon, disabled }: { children: React.ReactNode; onClick: () => void; icon: React.ReactNode; disabled?: boolean }) {
-  return (
-    <button
-      onClick={onClick}
-      disabled={disabled}
-      className="flex h-[34px] flex-none items-center gap-1.5 rounded-lg px-2 text-[13.5px] text-ink hover:bg-bg disabled:cursor-default disabled:opacity-40 disabled:hover:bg-transparent"
-    >
-      {icon}
-      {children}
-    </button>
-  );
 }
 
 function ListSkeleton() {
