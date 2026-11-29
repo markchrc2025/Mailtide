@@ -7,7 +7,7 @@
 - **Commit:** markchrc2025/Mailtide branch mailtide-webmail, commit "MailTide Web 0.6.0" (folder webmail)
 - **Environment:** Production, https://mailtide.sentire.solutions (Dokploy app MailTide Web)
 - **Test accounts:** CRCanlubo@sentire.solutions (Org Owner, member of Support with Full access); a second mailbox with the Member role for MTD-CP-019. Send test emails only to these mailboxes or to an address the owner controls.
-- **Test data setup:** At least one contact in Contacts with an email address; at least one email in Sent; the shared mailbox support@sentire.solutions. No signatures need to exist before the run (MTD-CP-007 creates them).
+- **Test data setup:** At least one contact in Contacts with an email address; at least one email in Sent; the shared mailbox support@sentire.solutions. No signatures need to exist before the run (MTD-CP-008 creates them).
 - **Out of scope:** The full ribbon (File, Home, View, Help, Message, Insert, Format text, Options) and its expand/collapse: stage 2 of MTD-112. Formatted (bold, colour, logo) signatures and bodies. Schedule send. Opening an email in its own window.
 - **Known issues:** Signatures are plain text in this build. A draft with more than 5 MB of attachments is saved only on Save draft or when its tab is closed. Bcc of a saved draft is not restored when the draft is opened again (as before 0.6.0).
 - **UAT task:** MTD-113 (stage 1 of MTD-112)
