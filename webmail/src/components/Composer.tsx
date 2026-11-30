@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { api, fileSize, splitAddresses, type Attachment } from "@/lib/client";
-import { EMAIL_FONTS, FONT_SIZES, QUOTE_ATTR, SIG_ATTR, defaultSignature, fontNameOf, sizeLabelOf, escapeHtml, initialBodyHtml, isEmail, linesToHtml, type Importance, type SignatureData, type Suggestion } from "@/lib/compose";
+import { EMAIL_FONTS, FONT_SIZES, QUOTE_ATTR, SAID_STYLE, SIG_ATTR, defaultSignature, fontNameOf, sizeLabelOf, escapeHtml, initialBodyHtml, isEmail, linesToHtml, type Importance, type SignatureData, type Suggestion } from "@/lib/compose";
 import { printEmail } from "@/lib/print";
 import { askConfirm, askText } from "./Dialogs";
 import {
@@ -61,6 +61,9 @@ export type Draft = {
   from?: string;
   /** Conversation key, so a shared mailbox can show who replied. */
   threadKey?: string;
+  /** Kept from a saved draft that is opened again. */
+  importance?: Importance;
+  plain?: boolean;
 };
 
 export type FromOption = { address: string; label: string };
@@ -89,6 +92,21 @@ function toBase64(buf: ArrayBuffer): string {
 }
 
 const clock = (d: Date) => d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+/** The body as it is sent: a line formatted with Quote becomes a styled block, quoted history stays as it is. */
+function outgoingHtml(root: HTMLElement): string {
+  const copy = root.cloneNode(true) as HTMLElement;
+  copy.querySelectorAll("blockquote").forEach((q) => {
+    if (q.closest(`[${QUOTE_ATTR}]`)) return;
+    const d = document.createElement("div");
+    d.setAttribute("style", SAID_STYLE);
+    d.innerHTML = q.innerHTML;
+    q.replaceWith(d);
+  });
+  return copy.innerHTML;
+}
+
+const NO_RECIPIENT = "Add at least one recipient.";
+const BAD_ADDRESS = "One of the addresses is not complete. Check the ones marked in red.";
 const BLANK = "<div><br></div>";
 const isBlank = (n: Element | null) => !!n && n.tagName === "DIV" && n.innerHTML.toLowerCase() === "<br>";
 
@@ -174,8 +192,8 @@ export default function Composer({
   const [firstHtml] = useState(() => initial.html || initialBodyHtml(initial.text ?? "", ""));
   const [html, setHtml] = useState(firstHtml);
   const [files, setFiles] = useState<FileItem[]>([]);
-  const [importance, setImportance] = useState<Importance>("normal");
-  const [plain, setPlain] = useState(false);
+  const [importance, setImportance] = useState<Importance>(initial.importance ?? "normal");
+  const [plain, setPlain] = useState(!!initial.plain);
   const [busy, setBusy] = useState<"" | "send" | "draft" | "discard">("");
   const [error, setError] = useState("");
   const [menu, setMenu] = useState<MenuState>(null);
@@ -194,7 +212,7 @@ export default function Composer({
   const draftUid = useRef<number | undefined>(initial.draftUid);
   const inflight = useRef<Promise<unknown> | null>(null);
 
-  const snapshot = () => JSON.stringify([from, to, cc, bcc, subject, html, importance, files.map((f) => f.filename + f.size)]);
+  const snapshot = () => JSON.stringify([from, to, cc, bcc, subject, html, importance, plain, files.map((f) => f.filename + f.size)]);
   /** What the email looked like when it opened (after the signature went in) and at the last save. */
   const opened = useRef<string | null>(initial.draftUid ? snapshot() : null);
   const saved = useRef<string | null>(initial.draftUid ? snapshot() : null);
@@ -296,7 +314,7 @@ export default function Composer({
           bcc: mode === "send" ? l.bcc : l.bcc.filter(isEmail),
           subject,
           text: root?.innerText ?? "",
-          html: plain || mode === "discard" ? undefined : (root?.innerHTML ?? html),
+          html: plain || mode === "discard" ? undefined : root ? outgoingHtml(root) : html,
           importance,
           inReplyTo: initial.inReplyTo,
           references: initial.references,
@@ -343,13 +361,18 @@ export default function Composer({
     return () => window.clearTimeout(id);
   }, [now, unsaved, busy, autoOff, total]);
 
+  // A message about the address lines goes away once those lines change.
+  useEffect(() => {
+    setError((e) => (e === NO_RECIPIENT || e === BAD_ADDRESS ? "" : e));
+  }, [to, cc, bcc]);
+
   async function send() {
     setError("");
     setMenu(null);
     const l = lists();
     const all = [...l.to, ...l.cc, ...l.bcc];
-    if (all.length === 0) return setError("Add at least one recipient.");
-    if (all.some((a) => !isEmail(a))) return setError("One of the addresses is not complete. Check the ones marked in red.");
+    if (all.length === 0) return setError(NO_RECIPIENT);
+    if (all.some((a) => !isEmail(a))) return setError(BAD_ADDRESS);
     if (!subject.trim() && !(await askConfirm({ title: "Send without a subject?", confirmLabel: "Send anyway" }))) return;
     setBusy("send");
     try {

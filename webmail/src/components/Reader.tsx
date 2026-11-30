@@ -14,7 +14,7 @@ import {
   type Folder,
   type FullMessage,
 } from "@/lib/client";
-import { Archive, Back, Clip, Forward, Mail, Reply, ReplyAll, Spam, Star, Trash } from "./Icons";
+import { Archive, Back, Clip, Forward, High, Low, Mail, Reply, ReplyAll, Spam, Star, Trash } from "./Icons";
 import { LogoMark } from "./Logo";
 import type { Draft } from "./Composer";
 import { hasQuote } from "@/lib/thread";
@@ -345,6 +345,18 @@ function MessageCard({
             {m.cc.length > 0 && `, cc ${m.cc.map(displayName).join(", ")}`}
           </span>
         </div>
+        {m.importance === "high" && (
+          <span className="flex flex-none items-center gap-1 text-[12.5px] font-semibold text-[#B3261E]" title="Sent with high importance">
+            <High size={14} />
+            High importance
+          </span>
+        )}
+        {m.importance === "low" && (
+          <span className="flex flex-none items-center gap-1 text-[12.5px] font-semibold text-[#2F5B8A]" title="Sent with low importance">
+            <Low size={14} />
+            Low importance
+          </span>
+        )}
         <span className="flex-none text-xs text-muted">{longDate(m.date)}</span>
       </div>
       <iframe

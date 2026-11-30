@@ -220,3 +220,16 @@ export function defaultHighlight(typed: string, matches: Suggestion[]): number {
   if (isEmail(t) && !matches.some((m) => m.address === t)) return -1;
   return 0;
 }
+
+/** Reads an email's importance from its Importance and X-Priority headers. */
+export function importanceOf(importance: string, xPriority: string): Importance {
+  const i = importance.trim().toLowerCase();
+  if (i === "high" || i === "low") return i;
+  const n = parseInt(xPriority, 10);
+  if (n === 1 || n === 2) return "high";
+  if (n === 4 || n === 5) return "low";
+  return "normal";
+}
+
+/** How a line formatted with Quote is sent: a styled block, so a reader does not fold it away as quoted history. */
+export const SAID_STYLE = "margin:0 0 0 .6em;padding-left:.8em;border-left:3px solid #ECE6DD;color:#6B6259";

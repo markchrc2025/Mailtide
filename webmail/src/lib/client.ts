@@ -32,6 +32,9 @@ export type FullMessage = {
   inReplyTo?: string | null;
   references: string[];
   flagged: boolean;
+  importance?: "normal" | "high" | "low";
+  /** A draft that was being written as plain text. */
+  plainDraft?: boolean;
   unread?: boolean;
   html: string;
   text: string;

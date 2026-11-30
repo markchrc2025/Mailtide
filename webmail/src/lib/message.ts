@@ -3,6 +3,7 @@ import { simpleParser, type AddressObject } from "mailparser";
 import { cleanHtml, textToHtml } from "./mail";
 import { folderFor } from "./folders";
 import { idsOf, normId, orderThread } from "./thread";
+import { importanceOf } from "./compose";
 
 function list(a?: AddressObject | AddressObject[]) {
   const arr = Array.isArray(a) ? a : a ? [a] : [];
@@ -44,6 +45,8 @@ export async function parseOne(c: ImapFlow, folder: string, uid: number, markSee
     inReplyTo: (p.inReplyTo as string | undefined) || null,
     references: Array.isArray(p.references) ? p.references : p.references ? [p.references] : [],
     flagged: m.flags?.has("\\Flagged") ?? false,
+    importance: importanceOf(String(p.headers.get("importance") ?? ""), String(p.headers.get("x-priority") ?? "")),
+    plainDraft: p.headers.has("x-mailtide-plain"),
     unread: unseen && !markSeen,
     html: cleanHtml(html),
     text: p.text || "",

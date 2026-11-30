@@ -81,7 +81,7 @@ export const POST = authed(async (user, req: Request) => {
     inReplyTo: b.inReplyTo,
     references: b.references,
     attachments: files,
-    headers: { "X-Mailer": "MailTide by Sentire", ...priority, ...(shared ? { "X-MailTide-Sent-By": user.email } : {}) },
+    headers: { "X-Mailer": "MailTide by Sentire", ...priority, ...(b.mode === "draft" && !b.html ? { "X-MailTide-Plain": "1" } : {}), ...(shared ? { "X-MailTide-Sent-By": user.email } : {}) },
   };
   const node = new MailComposer(mail).compile();
   // Drafts keep their Bcc line so it is still there when the draft is opened again.

@@ -437,6 +437,43 @@ export default function MailApp({ email, build }: { email: string; build: string
   }, [rows, selected, activeDraft, act, open_, mbox]);
 
   // The writing tabs exist only while an email being written is in front.
+  /* One tab for what is being read and one for each email being written, as in Outlook. */
+  const tabStrip =
+    drafts.length > 0 ? (
+      <div role="tablist" aria-label="Open items" className="scroll-thin flex flex-none items-center gap-1.5 overflow-x-auto px-2.5 pb-2.5 pt-2">
+        <button
+          role="tab"
+          aria-selected={activeDraft === null}
+          onClick={() => setActiveDraft(null)}
+          className={`flex h-[34px] max-w-[260px] flex-none items-center gap-2 rounded-lg border border-line-strong px-3 text-[13.5px] ${
+            activeDraft === null ? "bg-white font-semibold shadow-[inset_0_-3px_0_#E8693A]" : "bg-sand hover:bg-white"
+          }`}
+        >
+          <Mail size={16} className="flex-none text-ink-soft" />
+          <span className="truncate">{message ? message.subject : (current?.name ?? "Inbox")}</span>
+        </button>
+        {drafts.map((d) => {
+          const on = activeDraft === d.id;
+          return (
+            <span key={d.id} className={`flex h-[34px] flex-none items-center overflow-hidden rounded-lg border border-line-strong text-[13.5px] ${on ? "bg-white shadow-[inset_0_-3px_0_#E8693A]" : "bg-sand hover:bg-white"}`}>
+              <button role="tab" aria-selected={on} onClick={() => setActiveDraft(d.id)} className={`flex h-full max-w-[240px] items-center gap-2 pl-3 pr-1 ${on ? "font-semibold" : ""}`}>
+                <Pen size={15} className="flex-none text-orange-text" />
+                <span className="truncate">{d.subject.trim() || "(No subject)"}</span>
+              </button>
+              <button
+                aria-label={`Close ${d.subject.trim() || "this email"}. It is saved to Drafts.`}
+                title="Close (saved to Drafts)"
+                onClick={() => closers.current.get(d.id)?.()}
+                className="flex h-full w-[30px] items-center justify-center text-muted hover:text-ink"
+              >
+                <Close size={14} />
+              </button>
+            </span>
+          );
+        })}
+      </div>
+    ) : null;
+
   const composing = activeDraft !== null;
   const ribbonTabs = ["File", "Home", "View", "Help", ...(composing ? COMPOSE_TABS : [])];
   const shownTab = ribbonTabs.includes(tab) ? tab : "Home";
@@ -927,6 +964,7 @@ export default function MailApp({ email, build }: { email: string; build: string
               </div>
             )}
           </div>
+          {tabStrip && <div className="flex-none border-t border-line md:hidden">{tabStrip}</div>}
         </section>
 
         {/* Reading pane */}
@@ -990,41 +1028,7 @@ export default function MailApp({ email, build }: { email: string; build: string
             onError={(t) => flash(t, "error")}
           />
           </div>
-          {/* One tab for what is being read and one for each email being written, as in Outlook. */}
-          {drafts.length > 0 && (
-            <div role="tablist" aria-label="Open items" className="scroll-thin flex flex-none items-center gap-1.5 overflow-x-auto px-2.5 pb-2.5 pt-2">
-              <button
-                role="tab"
-                aria-selected={activeDraft === null}
-                onClick={() => setActiveDraft(null)}
-                className={`flex h-[34px] max-w-[260px] flex-none items-center gap-2 rounded-lg border border-line-strong px-3 text-[13.5px] ${
-                  activeDraft === null ? "bg-white font-semibold shadow-[inset_0_-3px_0_#E8693A]" : "bg-sand hover:bg-white"
-                }`}
-              >
-                <Mail size={16} className="flex-none text-ink-soft" />
-                <span className="truncate">{message ? message.subject : (current?.name ?? "Inbox")}</span>
-              </button>
-              {drafts.map((d) => {
-                const on = activeDraft === d.id;
-                return (
-                  <span key={d.id} className={`flex h-[34px] flex-none items-center overflow-hidden rounded-lg border border-line-strong text-[13.5px] ${on ? "bg-white shadow-[inset_0_-3px_0_#E8693A]" : "bg-sand hover:bg-white"}`}>
-                    <button role="tab" aria-selected={on} onClick={() => setActiveDraft(d.id)} className={`flex h-full max-w-[240px] items-center gap-2 pl-3 pr-1 ${on ? "font-semibold" : ""}`}>
-                      <Pen size={15} className="flex-none text-orange-text" />
-                      <span className="truncate">{d.subject.trim() || "(No subject)"}</span>
-                    </button>
-                    <button
-                      aria-label={`Close ${d.subject.trim() || "this email"}. It is saved to Drafts.`}
-                      title="Close (saved to Drafts)"
-                      onClick={() => closers.current.get(d.id)?.()}
-                      className="flex h-full w-[30px] items-center justify-center text-muted hover:text-ink"
-                    >
-                      <Close size={14} />
-                    </button>
-                  </span>
-                );
-              })}
-            </div>
-          )}
+          {tabStrip}
         </main>
       </div>
 
@@ -1070,7 +1074,10 @@ export default function MailApp({ email, build }: { email: string; build: string
         cc: m.cc.map((a) => a.address).join(", "),
         subject: m.subject === "(no subject)" ? "" : m.subject,
         text: m.text,
-        html: m.html ? unwrapSent(m.html) : undefined,
+        // A plain text draft opens from its text, so its empty lines are kept.
+        html: m.html && !m.plainDraft ? unwrapSent(m.html) : undefined,
+        importance: m.importance,
+        plain: m.plainDraft,
         draftUid: uid,
         inReplyTo: undefined,
       });

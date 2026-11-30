@@ -149,3 +149,13 @@ test("a shared mailbox found in the organization list is labelled as shared", ()
   assert.equal(merged.length, 1);
   assert.equal(merged[0].source, "shared");
 });
+
+test("importance is read from the Importance and X-Priority headers", async () => {
+  const { importanceOf } = await import("../src/lib/compose.ts");
+  assert.equal(importanceOf("High", ""), "high");
+  assert.equal(importanceOf("", "1 (Highest)"), "high");
+  assert.equal(importanceOf("low", "1"), "low");
+  assert.equal(importanceOf("", "5 (Lowest)"), "low");
+  assert.equal(importanceOf("", "3"), "normal");
+  assert.equal(importanceOf("", ""), "normal");
+});
