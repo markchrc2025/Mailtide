@@ -8,7 +8,7 @@
 - **Environment:** Production, https://mailtide.sentire.solutions (Dokploy app MailTide Web)
 - **Test accounts:** CRCanlubo@sentire.solutions (Org Owner, Full access on Support). demo@mailtide.sentire.solutions as the mailbox that is not a member of Support (MTD-CP-019, MTD-CP-028 step 4). The owner signs in every mailbox; the tester never types a password. Do not leave a tab open on a mailbox whose sign-in fails.
 - **Test data setup:** From the 0.7.4 run: signatures Full, Team, Support team; contact "UAT CP007 Contact". MTD-CP-028 steps 1 to 3 passed on 0.7.4 and are not rerun; only step 4 is. Send test emails only to CRCanlubo@sentire.solutions, support@sentire.solutions or christian.canlubo@mcrctas.com.
-- **Out of scope:** Everything that passed on 0.7.4 except the regression check R-06. Observation 2 (font chosen with nothing selected is lost when a size is chosen next) is logged as Low and not fixed. Observation 1 (slow responses) is a separate performance task.
+- **Out of scope:** Everything that passed on 0.7.4 except the regression check R-07. Observation 2 (font chosen with nothing selected is lost when a size is chosen next) is logged as Low and not fixed. Observation 1 (slow responses) is a separate performance task.
 - **Known issues:** A Quote line in a saved draft keeps its look when the draft is opened again, but the Quote button no longer switches it off. Bcc of a saved draft is not restored.
 - **UAT task:** MTD-113 (MTD-112). MTD-118 is the retest of MTD-CP-020.
 - **Prepared by:** Claude (claude.ai build chat), 2026-12-01
