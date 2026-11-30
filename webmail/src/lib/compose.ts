@@ -152,3 +152,54 @@ export function unwrapSent(html: string): string {
   const m = /^\s*<div style="font-family:\s*Arial[^"]*">([\s\S]*)<\/div>\s*$/.exec(html);
   return m ? m[1] : html;
 }
+
+/**
+ * Fonts that are safe to use in email: each is installed on most computers, and each carries
+ * fallbacks so a reader without it still sees a similar typeface.
+ */
+export const EMAIL_FONTS: { name: string; stack: string }[] = [
+  ["Arial", "Arial, Helvetica, sans-serif"],
+  ["Arial Black", "'Arial Black', Arial, sans-serif"],
+  ["Calibri", "Calibri, Candara, Arial, sans-serif"],
+  ["Cambria", "Cambria, Georgia, serif"],
+  ["Candara", "Candara, Calibri, Arial, sans-serif"],
+  ["Century Gothic", "'Century Gothic', Futura, Arial, sans-serif"],
+  ["Comic Sans MS", "'Comic Sans MS', 'Comic Sans', cursive"],
+  ["Consolas", "Consolas, 'Courier New', monospace"],
+  ["Constantia", "Constantia, Georgia, serif"],
+  ["Corbel", "Corbel, Calibri, Arial, sans-serif"],
+  ["Courier New", "'Courier New', Courier, monospace"],
+  ["Franklin Gothic Medium", "'Franklin Gothic Medium', Arial, sans-serif"],
+  ["Garamond", "Garamond, Georgia, serif"],
+  ["Georgia", "Georgia, 'Times New Roman', serif"],
+  ["Helvetica", "Helvetica, Arial, sans-serif"],
+  ["Impact", "Impact, 'Arial Black', sans-serif"],
+  ["Lucida Console", "'Lucida Console', Monaco, monospace"],
+  ["Lucida Sans Unicode", "'Lucida Sans Unicode', 'Lucida Grande', Arial, sans-serif"],
+  ["Palatino Linotype", "'Palatino Linotype', Palatino, Georgia, serif"],
+  ["Segoe UI", "'Segoe UI', Tahoma, Arial, sans-serif"],
+  ["Tahoma", "Tahoma, Verdana, sans-serif"],
+  ["Times New Roman", "'Times New Roman', Times, serif"],
+  ["Trebuchet MS", "'Trebuchet MS', Tahoma, sans-serif"],
+  ["Verdana", "Verdana, Geneva, sans-serif"],
+].map(([name, stack]) => ({ name, stack }));
+
+export const DEFAULT_FONT = "Arial";
+
+/** The font name to show for what the browser reports at the cursor (a family list, often quoted). */
+export function fontNameOf(reported: string): string {
+  const first = reported.split(",")[0].trim().replace(/^['"]|['"]$/g, "");
+  if (!first) return DEFAULT_FONT;
+  return EMAIL_FONTS.find((f) => f.name.toLowerCase() === first.toLowerCase())?.name ?? first;
+}
+
+/** Point sizes as people know them, with the seven steps the browser's size command takes. */
+export const FONT_SIZES: { label: string; step: string }[] = [
+  ["8", "1"], ["10", "2"], ["12", "3"], ["14", "4"], ["18", "5"], ["24", "6"], ["36", "7"],
+].map(([label, step]) => ({ label, step }));
+/** The size of text that has no size set (the body is sent at 11 pt). */
+export const DEFAULT_SIZE = "11";
+
+export function sizeLabelOf(reportedStep: string): string {
+  return FONT_SIZES.find((s) => s.step === String(reportedStep))?.label ?? DEFAULT_SIZE;
+}

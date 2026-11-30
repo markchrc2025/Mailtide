@@ -5,6 +5,7 @@ import { api } from "@/lib/client";
 import type { Signature, SignatureData } from "@/lib/compose";
 import { askConfirm } from "./Dialogs";
 import { Back, Close, Pen, Plus, Trash } from "./Icons";
+import { Dropdown } from "./Ribbon";
 import { Shell } from "./Shell";
 
 type Box = { address: string; label: string; shared: boolean; manage: boolean };
@@ -12,9 +13,14 @@ type Data = SignatureData & { mailboxes: Box[]; teamDefaults: SignatureData["def
 type Editing = { id?: number; team: boolean; name: string; body: string; defaultNew: boolean; defaultReply: boolean };
 
 const field = "h-[38px] rounded-lg border border-line-strong bg-white px-2.5 text-sm text-ink";
+const dd = "h-[38px] w-full rounded-lg border border-line-strong bg-white px-2.5 text-sm font-normal text-ink hover:bg-paper";
 const caption = "flex flex-col gap-1.5 text-[13px] font-semibold text-ink-soft";
 
-export default function SignatureSettings({ email, build }: { email: string; build: string }) {
+/**
+ * The signature settings themselves: the list, the defaults and the editor.
+ * Shown inside the Settings window over the mail screen, and on the page /settings/signatures.
+ */
+export function SignaturePanel({ email, onChanged, showTitle = false }: { email: string; onChanged?: (d: SignatureData) => void; showTitle?: boolean }) {
   const [data, setData] = useState<Data | null>(null);
   const [mailbox, setMailbox] = useState(email.toLowerCase());
   const [editing, setEditing] = useState<Editing | null>(null);
@@ -33,7 +39,10 @@ export default function SignatureSettings({ email, build }: { email: string; bui
   const ownList = list.filter((s) => !s.team);
   const def = data?.defaults[mailbox] ?? { forNew: null, forReply: null };
   const teamDef = data?.teamDefaults[mailbox] ?? { forNew: null, forReply: null };
-  const merge = (r: Data) => setData(r);
+  const merge = (r: Data) => {
+    setData(r);
+    onChanged?.(r);
+  };
   const emptyLabel = (teamId: number | null) => (teamId ? "Team default" : "No signature");
 
   async function setDefault(which: "forNew" | "forReply", value: string) {
@@ -140,22 +149,14 @@ export default function SignatureSettings({ email, build }: { email: string; bui
 
 
   return (
-    <Shell active="mail" build={build}>
-      <div className="scroll-thin flex min-h-0 flex-1 flex-wrap content-start overflow-y-auto">
-        <nav aria-label="Settings" className="flex w-full flex-none flex-col gap-0.5 px-2.5 pb-2 pt-4 md:w-[240px]">
-          <Link href="/mail" className="flex items-center gap-1.5 px-2 pb-3 pt-1 text-[13.5px] text-orange-text no-underline hover:underline">
-            <Back size={15} /> Back to mail
-          </Link>
-          <b className="px-2 pb-2.5 font-head text-lg font-semibold">Settings</b>
-          <span className="px-3.5 pb-1 pt-2 text-xs font-semibold text-muted">Account</span>
-          <span aria-current="page" className="flex h-[38px] items-center rounded-lg bg-[#FBF3EE] px-3.5 text-sm font-semibold shadow-[inset_3px_0_0_#E8693A]">
-            Signatures
-          </span>
-        </nav>
-        <main className="min-w-0 flex-[999_1_560px] px-5 pb-8 pt-5 md:px-7">
-          <div className="flex max-w-[820px] flex-col gap-[18px]">
+    <>
+          <div className="flex flex-col gap-[18px]">
             <div className="flex flex-wrap items-center gap-3">
-              <h1 className="m-0 flex-1 font-head text-2xl font-semibold">Signatures</h1>
+              {showTitle ? (
+                <h1 className="m-0 flex-1 font-head text-2xl font-semibold">Signatures</h1>
+              ) : (
+                <p className="m-0 min-w-[220px] flex-1 text-sm text-ink-soft">Add and change the signatures that can go into your emails, and choose which one new emails and replies start with.</p>
+              )}
               <button
                 disabled={!data?.ready}
                 onClick={() => {
@@ -176,49 +177,41 @@ export default function SignatureSettings({ email, build }: { email: string; bui
             {boxes.length > 1 && (
               <label className={`${caption} max-w-[420px]`}>
                 Signatures for
-                <select value={mailbox} onChange={(e) => setMailbox(e.target.value)} className={field}>
-                  {boxes.map((b) => (
-                    <option key={b.address} value={b.address}>
-                      {b.shared ? `${b.label}, shared` : b.label}
-                    </option>
-                  ))}
-                </select>
+                <Dropdown label="Signatures for" value={mailbox} onChange={setMailbox} className={dd} options={boxes.map((b) => ({ value: b.address, label: b.label, note: b.shared ? "Shared" : undefined }))} />
                 <span className="font-normal text-muted">Each address you send from has its own signatures. A shared mailbox can also have team signatures, which every member can use.</span>
               </label>
             )}
             <section className="grid grid-cols-1 gap-4 rounded-xl border border-line bg-white px-[18px] py-4 sm:grid-cols-2">
               <label className={caption}>
                 Default for new messages
-                <select value={def.forNew ?? ""} disabled={!list.length} onChange={(e) => setDefault("forNew", e.target.value)} className={field}>
-                  <option value="">{emptyLabel(teamDef.forNew)}</option>
-                  {list.map((s) => (
-                    <option key={s.id} value={s.id}>
-                      {s.team ? `${s.name} (team)` : s.name}
-                    </option>
-                  ))}
-                </select>
+                <Dropdown
+                  label={"Default for new messages"}
+                  value={String(def.forNew ?? "")}
+                  disabled={!list.length}
+                  onChange={(v) => setDefault("forNew", v)}
+                  className={dd}
+                  options={[{ value: "", label: emptyLabel(teamDef.forNew) }, ...list.map((x) => ({ value: String(x.id), label: x.name, note: x.team ? "Team" : undefined }))]}
+                />
               </label>
               <label className={caption}>
                 Default for replies and forwards
-                <select value={def.forReply ?? ""} disabled={!list.length} onChange={(e) => setDefault("forReply", e.target.value)} className={field}>
-                  <option value="">{emptyLabel(teamDef.forReply)}</option>
-                  {list.map((s) => (
-                    <option key={s.id} value={s.id}>
-                      {s.team ? `${s.name} (team)` : s.name}
-                    </option>
-                  ))}
-                </select>
+                <Dropdown
+                  label={"Default for replies and forwards"}
+                  value={String(def.forReply ?? "")}
+                  disabled={!list.length}
+                  onChange={(v) => setDefault("forReply", v)}
+                  className={dd}
+                  options={[{ value: "", label: emptyLabel(teamDef.forReply) }, ...list.map((x) => ({ value: String(x.id), label: x.name, note: x.team ? "Team" : undefined }))]}
+                />
               </label>
               {box.shared && <p className="m-0 text-[13px] text-muted sm:col-span-2">This is what your own emails from this mailbox start with. Until you choose, the team default is used.</p>}
             </section>
             {box.shared && listSection("Team signatures", teamList, true)}
             {listSection(box.shared ? "Your own signatures for this mailbox" : "Your signatures", ownList, false)}
           </div>
-        </main>
-      </div>
 
       {editing && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[rgba(46,36,28,.42)] p-5" onKeyDown={(e) => e.key === "Escape" && !busy && setEditing(null)}>
+        <div className="fixed inset-0 z-[55] flex items-center justify-center bg-[rgba(46,36,28,.42)] p-5" onKeyDown={(e) => e.key === "Escape" && !busy && setEditing(null)}>
           <div role="dialog" aria-modal="true" aria-label={`${editing.id ? "Edit" : "Add"} ${editing.team ? "team signature" : "signature"}`} className="flex max-h-full w-[640px] max-w-full flex-col gap-3.5 overflow-y-auto rounded-2xl bg-white px-6 py-[22px] shadow-[0_24px_60px_rgba(46,36,28,.3)]">
             <div className="flex items-center">
               <h2 className="m-0 flex-1 font-head text-[19px] font-semibold">{`${editing.id ? "Edit" : "Add"} ${editing.team ? "team signature" : "signature"}`}</h2>
@@ -266,6 +259,31 @@ export default function SignatureSettings({ email, build }: { email: string; bui
           </div>
         </div>
       )}
+    </>
+  );
+}
+
+/** The same settings as a page of their own. */
+export default function SignatureSettings({ email, build }: { email: string; build: string }) {
+  return (
+    <Shell active="mail" build={build}>
+      <div className="scroll-thin flex min-h-0 flex-1 flex-wrap content-start overflow-y-auto">
+        <nav aria-label="Settings" className="flex w-full flex-none flex-col gap-0.5 px-2.5 pb-2 pt-4 md:w-[240px]">
+          <Link href="/mail" className="flex items-center gap-1.5 px-2 pb-3 pt-1 text-[13.5px] text-orange-text no-underline hover:underline">
+            <Back size={15} /> Back to mail
+          </Link>
+          <b className="px-2 pb-2.5 font-head text-lg font-semibold">Settings</b>
+          <span className="px-3.5 pb-1 pt-2 text-xs font-semibold text-muted">Account</span>
+          <span aria-current="page" className="flex h-[38px] items-center rounded-lg bg-[#FBF3EE] px-3.5 text-sm font-semibold shadow-[inset_3px_0_0_#E8693A]">
+            Signatures
+          </span>
+        </nav>
+        <main className="min-w-0 flex-[999_1_560px] px-5 pb-8 pt-5 md:px-7">
+          <div className="max-w-[820px]">
+            <SignaturePanel email={email} showTitle />
+          </div>
+        </main>
+      </div>
     </Shell>
   );
 }

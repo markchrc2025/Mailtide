@@ -22,6 +22,7 @@ import {
   Clip,
   Download,
   Feedback,
+  Gear,
   Keyboard,
   PaneIcon,
   Print,
@@ -48,7 +49,8 @@ import Reader, { forwardDraft, replyDraft } from "./Reader";
 import Composer, { COMPOSE_TABS, type Draft, type FromOption } from "./Composer";
 import { linesToHtml, unwrapSent, type SignatureData, type Suggestion } from "@/lib/compose";
 import { printEmail } from "@/lib/print";
-import { Btn, Group, RibbonModeContext, RibbonRow, Rows, type RibbonMode } from "./Ribbon";
+import { Btn, Dropdown, Group, RibbonModeContext, RibbonRow, Rows, type RibbonMode } from "./Ribbon";
+import SettingsModal, { type SettingsPage } from "./SettingsModal";
 
 /** An email being written. Each one has a tab under the reading pane. */
 type OpenDraft = { id: number; draft: Draft; subject: string; savedUid?: number };
@@ -96,6 +98,8 @@ export default function MailApp({ email, build }: { email: string; build: string
   const [ribbonMode, setRibbonMode] = useState<RibbonMode>("classic");
   const [ribbonSlot, setRibbonSlot] = useState<HTMLDivElement | null>(null);
   const [showKeys, setShowKeys] = useState(false);
+  /** The Settings window over the mail screen, and which of its pages is shown. */
+  const [settingsPage, setSettingsPage] = useState<SettingsPage | null>(null);
   const [paneOpen, setPaneOpen] = useState(true);
   const [favOpen, setFavOpen] = useState(true);
   const [acctOpen, setAcctOpen] = useState(true);
@@ -514,36 +518,12 @@ export default function MailApp({ email, build }: { email: string; build: string
     </button>
   );
 
-  const settingsPanel = (
-    <label className="flex items-center justify-between gap-3">
-      <span>
-        <b className="block font-semibold">Group into conversations</b>
-        <span className="text-[12.5px] text-muted">Replies show as one row in the list</span>
-      </span>
-      <input type="checkbox" checked={grouping} onChange={(e) => setGrouping(e.target.checked)} className="h-4 w-4 accent-[#E8693A]" />
-    </label>
-  );
-  const settingsLinks = (
-    <a href="/settings/signatures" className="flex items-center justify-between gap-3 rounded-lg border border-line px-3 py-2.5 text-ink no-underline hover:bg-paper">
-      <span>
-        <b className="block font-semibold">Signatures</b>
-        <span className="text-[12.5px] text-muted">The sign-off added to your emails</span>
-      </span>
-      <ChevronRight size={16} />
-    </a>
-  );
-
   return (
     <Shell
       active="mail"
       unread={inboxUnseen}
       build={build}
-      settings={
-        <>
-          {settingsPanel}
-          {settingsLinks}
-        </>
-      }
+      onSettings={() => setSettingsPage("signatures")}
       search={{
         value: query,
         onChange: setQuery,
@@ -591,7 +571,8 @@ export default function MailApp({ email, build }: { email: string; build: string
                     <Btn disabled={!message} icon={<Download size={17} />} label="Save as .eml" onClick={saveAsFile} />
                   </Group>
                   <Group label="Account">
-                    <Btn icon={<Signature size={17} />} label="Signatures" onClick={() => (window.location.href = "/settings/signatures")} />
+                    <Btn icon={<Signature size={17} />} label="Signatures" onClick={() => setSettingsPage("signatures")} />
+                    <Btn icon={<Gear size={17} />} label="Settings" onClick={() => setSettingsPage("layout")} />
                   </Group>
                 </RibbonRow>
               )}
@@ -613,25 +594,18 @@ export default function MailApp({ email, build }: { email: string; build: string
                   </Group>
                   <Group label="Move">
                     <Rows>
-                      <span className="flex h-[30px] flex-none items-center gap-1.5 rounded-lg px-1.5 text-[13.5px] text-ink">
+                      <span className="flex flex-none items-center gap-1.5 text-ink-soft">
                         <FolderIcon size={17} />
-                        <label className="sr-only" htmlFor="mt-move">
-                          Move to folder
-                        </label>
-                        <select
+                        <Dropdown
                           id="mt-move"
-                          value=""
+                          label="Move to folder"
+                          value={null}
+                          placeholder="Move to"
                           disabled={!targets.length}
-                          onChange={(e) => e.target.value && act("move", targets, e.target.value)}
-                          className="bg-transparent text-[13.5px] outline-none disabled:opacity-40"
-                        >
-                          <option value="">Move to</option>
-                          {moveTargets.map((f) => (
-                            <option key={f.path} value={f.path}>
-                              {f.name}
-                            </option>
-                          ))}
-                        </select>
+                          options={moveTargets.map((f) => ({ value: f.path, label: f.name }))}
+                          onChange={(path) => act("move", targets, path)}
+                          className="h-[30px] w-[130px] rounded-lg border border-line-strong bg-white px-2 text-[13.5px] text-ink hover:bg-paper"
+                        />
                       </span>
                     </Rows>
                   </Group>
@@ -942,6 +916,7 @@ export default function MailApp({ email, build }: { email: string; build: string
               fromOptions={fromOptions}
               signatures={signatures}
               pool={people}
+              onOpenSignatures={() => setSettingsPage("signatures")}
               ribbonSlot={ribbonSlot}
               ribbonTab={shownTab}
               ribbonMode={ribbonMode}
@@ -1036,6 +1011,20 @@ export default function MailApp({ email, build }: { email: string; build: string
         >
           {toast.text}
         </div>
+      )}
+      {settingsPage && (
+        <SettingsModal
+          email={email}
+          page={settingsPage}
+          onPage={setSettingsPage}
+          onClose={() => setSettingsPage(null)}
+          onSignatures={setSignatures}
+          layout={[
+            { label: "Conversations", hint: "Show replies to the same email as one row in the list.", on: grouping, set: setGrouping },
+            { label: "Tall ribbon", hint: "Big buttons with a name under each group. Off shows the ribbon on one line.", on: ribbonMode === "classic", set: () => toggleRibbon() },
+            { label: "Folder pane", hint: "Show the list of folders at the left of the mail screen.", on: paneOpen, set: setPaneOpen },
+          ]}
+        />
       )}
     </Shell>
   );

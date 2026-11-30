@@ -78,12 +78,15 @@ export function TopBar({
   unread = 0,
   build,
   settings,
+  onSettings,
 }: {
   product?: string;
   search?: SearchProps;
   unread?: number;
   build?: string;
   settings?: React.ReactNode;
+  /** Opens the app's own Settings window instead of the small panel. */
+  onSettings?: () => void;
 }) {
   const [panel, setPanel] = useState<Panel>(null);
   const [me, setMe] = useState<Me | null>(null);
@@ -160,8 +163,8 @@ export function TopBar({
           <Bell size={19} />
           {unread > 0 && <span className="absolute right-2 top-2 h-2 w-2 rounded-full bg-orange" aria-hidden="true" />}
         </button>
-        {settings && (
-          <button aria-label="Settings" onClick={() => toggle("settings")} className={`${iconBtn} hidden sm:flex`}>
+        {(settings || onSettings) && (
+          <button aria-label="Settings" onClick={() => (onSettings ? onSettings() : toggle("settings"))} className={`${iconBtn} hidden sm:flex`}>
             <Gear size={19} />
           </button>
         )}

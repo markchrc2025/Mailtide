@@ -1,6 +1,6 @@
 "use client";
-import { Children, createContext, useContext } from "react";
-import { ChevronDown } from "./Icons";
+import { Children, createContext, useContext, useState } from "react";
+import { Check as CheckIcon, ChevronDown } from "./Icons";
 
 /** classic: tall, with big buttons and a name under each group. simplified: one line. */
 export type RibbonMode = "classic" | "simplified";
@@ -157,18 +157,22 @@ export function Check({ label, checked, onChange }: { label: string; checked: bo
  * so a ribbon that scrolls sideways cannot cut it off.
  */
 export function Menu({ anchor, onClose, label, width = 240, children }: { anchor: DOMRect; onClose: () => void; label: string; width?: number; children: React.ReactNode }) {
-  const left = Math.max(8, Math.min(anchor.left, (typeof window === "undefined" ? 1280 : window.innerWidth) - width - 8));
+  const vw = typeof window === "undefined" ? 1280 : window.innerWidth;
+  const vh = typeof window === "undefined" ? 800 : window.innerHeight;
+  const left = Math.max(8, Math.min(anchor.left, vw - width - 8));
+  // Long lists scroll inside the menu instead of running off the screen.
+  const maxHeight = Math.max(160, vh - anchor.bottom - 16);
   return (
     <>
       <div className="fixed inset-0 z-[60]" onMouseDown={(e) => { e.preventDefault(); onClose(); }} />
       <div
         role="menu"
         aria-label={label}
-        style={{ left, top: anchor.bottom + 4, width }}
+        style={{ left, top: anchor.bottom + 4, width, maxHeight }}
         // Clicking in the menu must not take the cursor out of the message.
         onMouseDown={(e) => e.preventDefault()}
         onKeyDown={(e) => e.key === "Escape" && onClose()}
-        className="fixed z-[61] flex flex-col rounded-[10px] border border-line-strong bg-white p-1.5 shadow-[0_14px_36px_rgba(46,36,28,.2)]"
+        className="scroll-thin fixed z-[61] flex flex-col overflow-y-auto rounded-[10px] border border-line-strong bg-white p-1.5 shadow-[0_14px_36px_rgba(46,36,28,.2)]"
       >
         {children}
       </div>
@@ -177,3 +181,80 @@ export function Menu({ anchor, onClose, label, width = 240, children }: { anchor
 }
 
 export const menuItem = "flex h-9 w-full flex-none items-center gap-2 rounded-[7px] px-2.5 text-left text-sm text-ink no-underline hover:bg-paper";
+
+export type Option<T> = { value: T; label: string; note?: string; style?: React.CSSProperties };
+
+/**
+ * MailTide's own dropdown, used instead of the browser's: a field showing the current choice,
+ * and a menu with a tick on it. keepFocus leaves the cursor in the message (ribbon pickers).
+ */
+export function Dropdown<T extends string | number>({
+  value,
+  options,
+  onChange,
+  label,
+  placeholder,
+  disabled,
+  className = "",
+  menuWidth,
+  keepFocus,
+  id,
+}: {
+  value: T | null;
+  options: Option<T>[];
+  onChange: (v: T) => void;
+  label: string;
+  placeholder?: string;
+  disabled?: boolean;
+  className?: string;
+  menuWidth?: number;
+  keepFocus?: boolean;
+  id?: string;
+}) {
+  const [rect, setRect] = useState<DOMRect | null>(null);
+  const cur = options.find((o) => o.value === value);
+  return (
+    <>
+      <button
+        id={id}
+        type="button"
+        aria-haspopup="menu"
+        aria-expanded={!!rect}
+        aria-label={`${label}: ${cur?.label ?? placeholder ?? "not set"}`}
+        disabled={disabled}
+        onMouseDown={keepFocus ? (e) => e.preventDefault() : undefined}
+        onClick={(e) => setRect(rect ? null : e.currentTarget.getBoundingClientRect())}
+        className={`flex min-w-0 items-center gap-1.5 text-left disabled:cursor-default disabled:opacity-40 ${className}`}
+      >
+        <span className={`min-w-0 flex-1 truncate ${cur ? "" : "text-muted"}`} style={cur?.style}>
+          {cur?.label ?? placeholder ?? ""}
+        </span>
+        <ChevronDown size={13} className="flex-none text-muted" />
+      </button>
+      {rect && (
+        <Menu anchor={rect} onClose={() => setRect(null)} label={label} width={menuWidth ?? Math.max(rect.width, 200)}>
+          {options.map((o) => (
+            <button
+              key={String(o.value)}
+              role="menuitemradio"
+              aria-checked={o.value === value}
+              className={menuItem}
+              onClick={() => {
+                setRect(null);
+                onChange(o.value);
+              }}
+            >
+              <span className={`flex flex-none text-orange-text ${o.value === value ? "" : "invisible"}`}>
+                <CheckIcon size={16} />
+              </span>
+              <span className="min-w-0 flex-1 truncate" style={o.style}>
+                {o.label}
+              </span>
+              {o.note && <span className="flex-none rounded-[5px] bg-[#DDE7F3] px-1.5 text-[11px] font-semibold text-[#2F5B8A]">{o.note}</span>}
+            </button>
+          ))}
+        </Menu>
+      )}
+    </>
+  );
+}

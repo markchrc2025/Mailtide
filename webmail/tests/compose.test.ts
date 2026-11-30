@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { bareAddress, defaultSignature, initialBodyHtml, isEmail, unwrapSent, linesToHtml, mergeSuggestions, signatureHtml, splitTyped, suggest, type Suggestion } from "../src/lib/compose.ts";
+import { bareAddress, defaultSignature, EMAIL_FONTS, fontNameOf, initialBodyHtml, isEmail, sizeLabelOf, unwrapSent, linesToHtml, mergeSuggestions, signatureHtml, splitTyped, suggest, type Suggestion } from "../src/lib/compose.ts";
 
 const SIG = "Thank you,\n\nChristian R. Canlubo\nSentire Solutions";
 const SHORT = "Thanks,\nChristian";
@@ -106,4 +106,25 @@ test("splitTyped locks in finished addresses from a paste and keeps the rest", (
 test("a draft opened again loses the outer wrapper and nothing else", () => {
   assert.equal(unwrapSent('<div style="font-family:Arial,sans-serif;font-size:14px;line-height:1.55"><div>Hi</div><div><b>x</b></div></div>'), "<div>Hi</div><div><b>x</b></div>");
   assert.equal(unwrapSent("<div>Hi</div><div>there</div>"), "<div>Hi</div><div>there</div>");
+});
+
+test("the font shown is read from what the browser reports at the cursor", () => {
+  assert.equal(fontNameOf(""), "Arial");
+  assert.equal(fontNameOf("Arial, Helvetica, sans-serif"), "Arial");
+  assert.equal(fontNameOf('"Times New Roman", Times, serif'), "Times New Roman");
+  assert.equal(fontNameOf("'courier new', Courier, monospace"), "Courier New");
+  assert.equal(fontNameOf("Aptos"), "Aptos");
+});
+
+test("every email font carries a fallback and a name that reads back", () => {
+  for (const f of EMAIL_FONTS) {
+    assert.ok(f.stack.split(",").length >= 2, f.name);
+    assert.equal(fontNameOf(f.stack), f.name);
+  }
+});
+
+test("the size shown is 11 until a size is set", () => {
+  assert.equal(sizeLabelOf(""), "11");
+  assert.equal(sizeLabelOf("5"), "18");
+  assert.equal(sizeLabelOf("3"), "12");
 });

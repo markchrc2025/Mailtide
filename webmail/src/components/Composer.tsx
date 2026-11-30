@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { api, fileSize, splitAddresses, type Attachment } from "@/lib/client";
-import { QUOTE_ATTR, SIG_ATTR, defaultSignature, escapeHtml, initialBodyHtml, isEmail, linesToHtml, type Importance, type SignatureData, type Suggestion } from "@/lib/compose";
+import { DEFAULT_SIZE, EMAIL_FONTS, FONT_SIZES, QUOTE_ATTR, SIG_ATTR, defaultSignature, fontNameOf, sizeLabelOf, escapeHtml, initialBodyHtml, isEmail, linesToHtml, type Importance, type SignatureData, type Suggestion } from "@/lib/compose";
 import { printEmail } from "@/lib/print";
 import { askConfirm, askText } from "./Dialogs";
 import {
@@ -37,8 +37,8 @@ import {
   Undo,
 } from "./Icons";
 import Recipients from "./Recipients";
-import RichText, { type RichHandle } from "./RichText";
-import { Btn, Check, Group, IconBtn, Menu, RibbonModeContext, RibbonRow, Rows, SmallBtn, menuItem, type RibbonMode } from "./Ribbon";
+import RichText, { type RichHandle, type RichState } from "./RichText";
+import { Btn, Check, Dropdown, Group, IconBtn, Menu, RibbonModeContext, RibbonRow, Rows, SmallBtn, menuItem, type RibbonMode } from "./Ribbon";
 
 export type Draft = {
   to?: string;
@@ -72,9 +72,8 @@ const MAX = 20 * 1024 * 1024;
 /** Above this, a draft is only saved when the person asks, so large files are not uploaded again and again. */
 const AUTOSAVE_MAX = 5 * 1024 * 1024;
 const AUTOSAVE_AFTER_MS = 8000;
-const FONTS = ["Arial", "Georgia", "Verdana", "Tahoma", "Times New Roman", "Courier New"];
-/** Size names as people know them, mapped to the seven steps the browser offers. */
-const SIZES: [string, string][] = [["10", "2"], ["12", "3"], ["14", "4"], ["18", "5"], ["24", "6"]];
+const FONT_OPTIONS = EMAIL_FONTS.map((f) => ({ value: f.name, label: f.name, style: { fontFamily: f.stack } }));
+const SIZE_OPTIONS = FONT_SIZES.map((z) => ({ value: z.label, label: z.label }));
 const COLORS = ["#2A2420", "#B3261E", "#A3431D", "#2C6B3A", "#2F5B8A", "#6B3FA0"];
 const HIGHLIGHTS = ["#FFF200", "#C8F7C5", "#CFE8FF", "#FFD6E7", "#FFE0B2"];
 const EMOJI = "😀 😊 😂 🙂 😉 😍 🤔 😅 😢 😮 👍 👎 🙏 👏 💪 🙌 🎉 🔥 ⭐ ✅ ❌ ⚠️ 💡 📌 📎 📅 ⏰ ✉️ 📞 💬 ❤️ 👋".split(" ");
@@ -132,6 +131,7 @@ export default function Composer({
   onDone,
   onSubject,
   onSaved,
+  onOpenSignatures,
   register,
 }: {
   initial: Draft;
@@ -150,6 +150,8 @@ export default function Composer({
   onSubject: (subject: string) => void;
   /** A draft was saved; uid is its id in Drafts. */
   onSaved: (uid: number | undefined) => void;
+  /** Opens the signature settings over the mail screen. */
+  onOpenSignatures: () => void;
   /** Hands the screen this email's "save and close", for the X on its tab. */
   register: (close: () => void) => void;
 }) {
@@ -173,6 +175,9 @@ export default function Composer({
   const [menu, setMenu] = useState<MenuState>(null);
   const [savedAt, setSavedAt] = useState<Date | null>(null);
   const [autoOff, setAutoOff] = useState(false);
+  const [at, setAt] = useState<RichState>({ font: "", size: "", bold: false, italic: false, underline: false, strike: false });
+  const fontNow = fontNameOf(at.font);
+  const sizeNow = sizeLabelOf(at.size);
   /** The signature now in the body: undefined until the defaults have been applied, null for none. */
   const [sigId, setSigId] = useState<number | null | undefined>(initial.draftUid ? null : undefined);
 
@@ -442,41 +447,44 @@ export default function Composer({
   }
 
   const sm = 16;
-  const sel = "h-[26px] flex-none rounded-md border border-line-strong bg-white px-1 text-[13px] text-ink disabled:opacity-40";
+  const sel = "h-[26px] flex-none rounded-md border border-line-strong bg-white px-1.5 text-[13px] text-ink hover:bg-paper";
   const colorBtn = "flex h-[30px] w-[30px] flex-none flex-col items-center justify-center gap-0.5 rounded-[7px] text-[13px] font-semibold text-ink-soft hover:bg-bg disabled:opacity-40";
   const basicText = (
     <Group label="Basic text">
       <Rows>
         <>
-          <label className="sr-only" htmlFor={`${uid}font`}>
-            Font
-          </label>
-          <select id={`${uid}font`} disabled={plain} value="" onChange={(e) => e.target.value && fmt("fontName", e.target.value)} className={`${sel} w-[132px]`}>
-            <option value="">Font</option>
-            {FONTS.map((f) => (
-              <option key={f} value={f} style={{ fontFamily: f }}>
-                {f}
-              </option>
-            ))}
-          </select>
-          <label className="sr-only" htmlFor={`${uid}size`}>
-            Font size
-          </label>
-          <select id={`${uid}size`} disabled={plain} value="" onChange={(e) => e.target.value && fmt("fontSize", e.target.value)} className={`${sel} w-[62px]`}>
-            <option value="">Size</option>
-            {SIZES.map(([name, step]) => (
-              <option key={step} value={step}>
-                {name}
-              </option>
-            ))}
-          </select>
+          <Dropdown
+            keepFocus
+            disabled={plain}
+            label="Font"
+            value={fontNow}
+            placeholder={fontNow}
+            options={FONT_OPTIONS.some((o) => o.value === fontNow) ? FONT_OPTIONS : [{ value: fontNow, label: fontNow, style: { fontFamily: fontNow } }, ...FONT_OPTIONS]}
+            onChange={(name) => fmt("fontName", EMAIL_FONTS.find((f) => f.name === name)?.stack ?? name)}
+            menuWidth={240}
+            className={`${sel} w-[150px]`}
+          />
+          <Dropdown
+            keepFocus
+            disabled={plain}
+            label="Font size"
+            value={sizeNow}
+            placeholder={sizeNow}
+            options={sizeNow === DEFAULT_SIZE ? [{ value: DEFAULT_SIZE, label: DEFAULT_SIZE }, ...SIZE_OPTIONS] : SIZE_OPTIONS}
+            onChange={(label) => {
+              const step = FONT_SIZES.find((z) => z.label === label)?.step;
+              if (step) fmt("fontSize", step);
+            }}
+            menuWidth={110}
+            className={`${sel} w-[62px]`}
+          />
           <IconBtn disabled={plain} icon={<ClearFormat size={sm} />} label="Clear formatting" onClick={() => fmt("removeFormat")} />
         </>
         <>
-          <IconBtn disabled={plain} icon={<Bold size={sm} />} label="Bold" onClick={() => fmt("bold")} />
-          <IconBtn disabled={plain} icon={<Italic size={sm} />} label="Italic" onClick={() => fmt("italic")} />
-          <IconBtn disabled={plain} icon={<Underline size={sm} />} label="Underline" onClick={() => fmt("underline")} />
-          <IconBtn disabled={plain} icon={<Strike size={sm} />} label="Strikethrough" onClick={() => fmt("strikeThrough")} />
+          <IconBtn disabled={plain} icon={<Bold size={sm} />} label="Bold" pressed={at.bold} onClick={() => fmt("bold")} />
+          <IconBtn disabled={plain} icon={<Italic size={sm} />} label="Italic" pressed={at.italic} onClick={() => fmt("italic")} />
+          <IconBtn disabled={plain} icon={<Underline size={sm} />} label="Underline" pressed={at.underline} onClick={() => fmt("underline")} />
+          <IconBtn disabled={plain} icon={<Strike size={sm} />} label="Strikethrough" pressed={at.strike} onClick={() => fmt("strikeThrough")} />
           <button disabled={plain} aria-label="Highlight colour" title="Highlight colour" aria-haspopup="menu" onMouseDown={(e) => e.preventDefault()} onClick={openMenu("highlight")} className={colorBtn}>
             <span className="leading-none">ab</span>
             <span className="h-[3px] w-4 rounded-sm bg-[#FFF200]" />
@@ -628,9 +636,16 @@ export default function Composer({
           )}
           {mySigs.length === 0 && <span className="px-2.5 py-2 text-[13px] text-muted">{signatures?.ready === false ? "Signatures are not available yet." : "No signatures for this address yet."}</span>}
           <span className="my-1 h-px flex-none bg-line" />
-          <a role="menuitem" href="/settings/signatures" target="_blank" rel="noreferrer" className={`${menuItem} pl-[34px]`}>
+          <button
+            role="menuitem"
+            className={`${menuItem} pl-[34px]`}
+            onClick={() => {
+              setMenu(null);
+              onOpenSignatures();
+            }}
+          >
             Signatures...
-          </a>
+          </button>
         </Menu>
       )}
       {active && menu?.kind === "emoji" && (
@@ -714,13 +729,14 @@ export default function Composer({
               <label htmlFor={`${uid}from`} className="flex h-[34px] w-[60px] flex-none items-center justify-center rounded-[7px] border border-line-strong bg-white text-[13.5px] font-semibold text-ink">
                 From
               </label>
-              <select id={`${uid}from`} value={from} onChange={(e) => changeFrom(e.target.value)} className="h-[34px] min-w-0 flex-1 rounded-lg border border-line-strong bg-white px-2 text-sm">
-                {fromOptions.map((o) => (
-                  <option key={o.address} value={o.address}>
-                    {o.label}
-                  </option>
-                ))}
-              </select>
+              <Dropdown
+                id={`${uid}from`}
+                label="From"
+                value={from}
+                options={fromOptions.map((o) => ({ value: o.address, label: o.label }))}
+                onChange={changeFrom}
+                className="h-[34px] flex-1 rounded-lg border border-line-strong bg-white px-2.5 text-sm hover:bg-paper"
+              />
             </div>
           )}
           <Recipients
@@ -751,7 +767,7 @@ export default function Composer({
             </span>
           </div>
         </div>
-        <RichText ref={rich} initialHtml={firstHtml} onChange={setHtml} label="Message" />
+        <RichText ref={rich} initialHtml={firstHtml} onChange={setHtml} onState={setAt} label="Message" />
         {files.length > 0 && (
           <div className="flex flex-none flex-wrap gap-2 px-4 pb-3">
             {files.map((f, i) => (

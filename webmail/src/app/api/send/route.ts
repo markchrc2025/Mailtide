@@ -77,7 +77,7 @@ export const POST = authed(async (user, req: Request) => {
     bcc: b.bcc,
     subject: b.subject,
     text: b.text,
-    html: `<div style="font-family:Arial,sans-serif;font-size:14px;line-height:1.55">${bodyHtml}</div>`,
+    html: `<div style="font-family:Arial,Helvetica,sans-serif;font-size:11pt;line-height:1.55">${bodyHtml}</div>`,
     inReplyTo: b.inReplyTo,
     references: b.references,
     attachments: files,
