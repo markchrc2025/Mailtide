@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useId, useRef, useState } from "react";
 import { avatarColors, initials } from "@/lib/client";
-import { bareAddress, isEmail, splitTyped, suggest, type Suggestion } from "@/lib/compose";
+import { bareAddress, defaultHighlight, isEmail, splitTyped, suggest, type Suggestion } from "@/lib/compose";
 import { Close } from "./Icons";
 
 const SOURCE_LABEL: Record<Suggestion["source"], string> = { contact: "Contact", org: "Your organization", shared: "Shared mailbox", recent: "Emailed before" };
@@ -33,17 +33,18 @@ export default function Recipients({
   const id = useId();
   const [text, setTextState] = useState("");
   const [open, setOpen] = useState(false);
-  const [hi, setHi] = useState(0);
+  /** The row chosen with the arrow keys or the mouse; null leaves the default. */
+  const [hi, setHi] = useState<number | null>(null);
   const own = useRef<HTMLInputElement>(null);
   const input = inputRef ?? own;
   const matches = open ? suggest(pool, text, value) : [];
-  const active = Math.min(hi, Math.max(0, matches.length - 1));
+  const active = hi === null ? defaultHighlight(text, matches) : Math.min(hi, matches.length - 1);
 
   const setText = (t: string) => {
     setTextState(t);
     onPending(t);
   };
-  useEffect(() => setHi(0), [text]);
+  useEffect(() => setHi(null), [text]);
 
   function add(list: string[], rest = "") {
     const have = new Set(value.map((v) => v.toLowerCase()));
@@ -77,13 +78,13 @@ export default function Recipients({
         return;
       }
       e.preventDefault();
-      add([matches[active]?.address ?? text]);
+      add([active >= 0 && matches[active] ? matches[active].address : text]);
     } else if (e.key === "ArrowDown" && matches.length) {
       e.preventDefault();
       setHi((active + 1) % matches.length);
     } else if (e.key === "ArrowUp" && matches.length) {
       e.preventDefault();
-      setHi((active - 1 + matches.length) % matches.length);
+      setHi(active <= 0 ? matches.length - 1 : active - 1);
     } else if (e.key === "Escape" && open && matches.length) {
       e.preventDefault();
       e.stopPropagation();
@@ -133,7 +134,7 @@ export default function Recipients({
           aria-expanded={matches.length > 0}
           aria-controls={`${id}-list`}
           aria-autocomplete="list"
-          aria-activedescendant={matches.length ? `${id}-opt-${active}` : undefined}
+          aria-activedescendant={matches.length && active >= 0 ? `${id}-opt-${active}` : undefined}
           autoComplete="off"
           autoCapitalize="off"
           spellCheck={false}
@@ -176,7 +177,7 @@ export default function Recipients({
                 </button>
               );
             })}
-            <span className="mt-0.5 border-t border-line-faint px-2.5 pb-1 pt-1.5 text-xs text-muted">Press Tab or Enter to add the highlighted person, then keep typing.</span>
+            <span className="mt-0.5 border-t border-line-faint px-2.5 pb-1 pt-1.5 text-xs text-muted">{active >= 0 ? "Press Tab or Enter to add the highlighted person, then keep typing." : "Press Tab or Enter to keep the address as typed. Use the arrow keys to pick a person instead."}</span>
           </div>
         )}
       </div>

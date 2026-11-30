@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { ImapFlow } from "imapflow";
 import { config } from "./config";
 
@@ -32,16 +33,42 @@ export function newClient({ email, password }: Creds) {
   });
 }
 
+// A password the mail server refused is not tried again for a while. Without this, an old
+// session keeps knocking on every request, and the mail server answers repeated failures
+// by blocking the address they come from, which is this app for every user.
+const g2 = globalThis as unknown as { __mtRefused?: Map<string, number> };
+const refused: Map<string, number> = (g2.__mtRefused ??= new Map());
+const REFUSED_MS = 15 * 60_000;
+const credKey = (c: Creds) => createHash("sha256").update(`${c.email.toLowerCase()}\n${c.password}`).digest("hex");
+
+export class RefusedSignIn extends Error {
+  authenticationFailed = true;
+  constructor(public mailbox: string) {
+    super("The mail server refused this password.");
+  }
+}
+
+function isRefusal(e: unknown): boolean {
+  const err = e as { authenticationFailed?: boolean; responseStatus?: string };
+  return !!err.authenticationFailed || err.responseStatus === "NO";
+}
+
 /** Checks a username and password against mailcow by signing in to IMAP. */
 export async function verifyLogin(creds: Creds): Promise<boolean> {
   const c = newClient(creds);
   try {
     await c.connect();
     await c.logout();
+    refused.delete(credKey(creds));
     return true;
   } catch (e) {
-    const err = e as { authenticationFailed?: boolean; responseStatus?: string };
-    if (err.authenticationFailed || err.responseStatus === "NO") return false;
+    // Close the half-open connection, so a failed sign-in leaves nothing behind.
+    try {
+      c.close();
+    } catch {
+      /* already closed */
+    }
+    if (isRefusal(e)) return false;
     throw e;
   }
 }
@@ -51,10 +78,27 @@ async function getClient(creds: Creds): Promise<Entry> {
   const existing = pool.get(key);
   if (existing && existing.client.usable) return existing;
   if (existing) pool.delete(key);
+  const ck = credKey(creds);
+  const at = refused.get(ck);
+  if (at && Date.now() - at < REFUSED_MS) throw new RefusedSignIn(key);
   const client = newClient(creds);
   client.on("error", () => pool.delete(key));
   client.on("close", () => pool.delete(key));
-  await client.connect();
+  try {
+    await client.connect();
+  } catch (e) {
+    try {
+      client.close();
+    } catch {
+      /* already closed */
+    }
+    if (isRefusal(e)) {
+      refused.set(ck, Date.now());
+      throw new RefusedSignIn(key);
+    }
+    throw e;
+  }
+  refused.delete(ck);
   const entry: Entry = { client, lastUsed: Date.now(), busy: Promise.resolve() };
   pool.set(key, entry);
   return entry;

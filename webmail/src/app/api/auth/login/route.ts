@@ -21,6 +21,11 @@ export async function POST(req: Request) {
   const now = Date.now();
   const recent = (tries.get(email) ?? []).filter((t) => now - t < 10 * 60_000);
   if (recent.length >= 8) return fail("Too many attempts. Wait 10 minutes and try again.", 429);
+  // The same brake per visitor address, so one visitor cannot guess across many mailboxes.
+  // The mail server no longer blocks guesses that come through this app, so this is the only brake.
+  const ip = `ip:${(req.headers.get("x-forwarded-for") || "").split(",")[0].trim() || "unknown"}`;
+  const fromIp = (tries.get(ip) ?? []).filter((t) => now - t < 10 * 60_000);
+  if (fromIp.length >= 20) return fail("Too many attempts. Wait 10 minutes and try again.", 429);
 
   let ok = false;
   try {
@@ -32,6 +37,10 @@ export async function POST(req: Request) {
   if (!ok) {
     recent.push(now);
     tries.set(email, recent);
+    fromIp.push(now);
+    tries.set(ip, fromIp);
+    // Keep the table small: drop addresses whose attempts have all expired.
+    if (tries.size > 5000) for (const [k, v] of tries) if (!v.some((t) => now - t < 10 * 60_000)) tries.delete(k);
     return fail("That email address or password is not right.", 401);
   }
   tries.delete(email);

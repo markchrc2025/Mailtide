@@ -19,7 +19,7 @@ a:hover { color: #8C3A1A; }
 
 /* The message being written (composer). Lists and links need their marks back after the reset. */
 /* The message is written in the font and size it is sent in, so what you see is what arrives. */
-.mt-rich { font-family: Arial, Helvetica, sans-serif; font-size: 11pt; }
+.mt-rich { font-family: Arial, Helvetica, sans-serif; font-size: 12pt; }
 .mt-rich ul { list-style: disc; padding-left: 26px; }
 .mt-rich ol { list-style: decimal; padding-left: 26px; }
 .mt-rich a { color: #A3431D; text-decoration: underline; }

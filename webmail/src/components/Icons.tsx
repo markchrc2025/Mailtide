@@ -157,3 +157,8 @@ export const PaneIcon = mk('<rect x="3" y="5" width="18" height="14" rx="2"/><pa
 export const Feedback = mk('<path d="M4 5h16v11H9l-5 4z"/>');
 export const Pulse = mk('<path d="M3 12h4l3-7 4 14 3-7h4"/>');
 export const Keyboard = mk('<rect x="3" y="6" width="18" height="12" rx="2"/><path d="M7 10h.01M11 10h.01M15 10h.01M8 14h8"/>');
+// Added for the commands that are still to come (0.7.3).
+export const Clock = mk('<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>');
+export const ReadingPaneIcon = mk('<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M14 5v14"/>');
+export const Table = mk('<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 10h18M3 14.5h18M9 5v14M15 5v14"/>');
+export const Picture = mk('<rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="8.5" cy="10" r="1.5"/><path d="M4 18l5-5 4 4 3-3 4 4"/>');

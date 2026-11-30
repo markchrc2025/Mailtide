@@ -90,7 +90,11 @@ export function mergeSuggestions(lists: Suggestion[][]): Suggestion[] {
     if (!isEmail(address)) continue;
     const have = by.get(address);
     if (!have) by.set(address, { ...s, address, name: s.name.trim() });
-    else if (!have.name && s.name.trim()) have.name = s.name.trim();
+    else {
+      if (!have.name && s.name.trim()) have.name = s.name.trim();
+      // A shared mailbox is also a mailbox of the organization; say the more useful thing.
+      if (have.source === "org" && s.source === "shared") have.source = "shared";
+    }
   }
   return [...by.values()].sort((a, b) => SOURCE_RANK[a.source] - SOURCE_RANK[b.source] || (a.name || a.address).localeCompare(b.name || b.address));
 }
@@ -109,7 +113,8 @@ export function suggest(pool: Suggestion[], typed: string, taken: string[], limi
     if (s.address.startsWith(q)) score = 0;
     else if (words.some((w) => w.startsWith(q)) || name.startsWith(q)) score = 1;
     else if (s.address.includes(q) || name.includes(q)) score = 2;
-    else if (q.length >= 4 && near(s.address.split("@")[0], q.split("@")[0])) score = 3;
+    // A small typing slip is forgiven only when enough was typed to mean one person.
+    else if (q.split("@")[0].length >= 4 && near(s.address.split("@")[0], q.split("@")[0])) score = 3;
     if (score >= 0) scored.push({ s, score: score * 10 + SOURCE_RANK[s.source] });
   }
   return scored.sort((a, b) => a.score - b.score).slice(0, limit).map((x) => x.s);
@@ -197,9 +202,21 @@ export function fontNameOf(reported: string): string {
 export const FONT_SIZES: { label: string; step: string }[] = [
   ["8", "1"], ["10", "2"], ["12", "3"], ["14", "4"], ["18", "5"], ["24", "6"], ["36", "7"],
 ].map(([label, step]) => ({ label, step }));
-/** The size of text that has no size set (the body is sent at 11 pt). */
-export const DEFAULT_SIZE = "11";
+/** The size of text that has no size set (the body is sent at 12 pt, as in Outlook). */
+export const DEFAULT_SIZE = "12";
 
 export function sizeLabelOf(reportedStep: string): string {
   return FONT_SIZES.find((s) => s.step === String(reportedStep))?.label ?? DEFAULT_SIZE;
+}
+
+/**
+ * Which suggestion Tab or Enter takes: the first one, unless what was typed is already a complete
+ * address that no suggestion equals. Then nothing is highlighted and the typed address is kept,
+ * so a full address is never swapped for a look-alike.
+ */
+export function defaultHighlight(typed: string, matches: Suggestion[]): number {
+  const t = typed.trim().toLowerCase();
+  if (!matches.length) return -1;
+  if (isEmail(t) && !matches.some((m) => m.address === t)) return -1;
+  return 0;
 }

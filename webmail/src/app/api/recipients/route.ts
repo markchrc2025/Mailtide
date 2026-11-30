@@ -55,6 +55,6 @@ async function fromSent(user: Creds): Promise<Suggestion[]> {
 
 /** Everyone the composer can suggest. One source failing does not hide the others. */
 export const GET = authed(async (user) => {
-  const lists = await Promise.all([fromContacts(user), fromOrg(user), fromShared(user), fromSent(user)].map((p) => p.catch(() => [] as Suggestion[])));
+  const lists = await Promise.all([fromContacts(user), fromShared(user), fromOrg(user), fromSent(user)].map((p) => p.catch(() => [] as Suggestion[])));
   return json({ people: mergeSuggestions(lists) });
 });

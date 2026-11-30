@@ -21,7 +21,18 @@ import {
   ChevronUp,
   Clip,
   Download,
+  Bullets,
+  Clock,
   Feedback,
+  Log,
+  Pin,
+  ReadingPaneIcon,
+  Search,
+  Shield,
+  Tag,
+  TextIcon,
+  Undo,
+  Upload,
   Gear,
   Keyboard,
   PaneIcon,
@@ -49,7 +60,7 @@ import Reader, { forwardDraft, replyDraft } from "./Reader";
 import Composer, { COMPOSE_TABS, type Draft, type FromOption } from "./Composer";
 import { linesToHtml, unwrapSent, type SignatureData, type Suggestion } from "@/lib/compose";
 import { printEmail } from "@/lib/print";
-import { Btn, Dropdown, Group, RibbonModeContext, RibbonRow, Rows, type RibbonMode } from "./Ribbon";
+import { Btn, Dropdown, Group, SmallBtn, RibbonModeContext, RibbonRow, Rows, type RibbonMode } from "./Ribbon";
 import SettingsModal, { type SettingsPage } from "./SettingsModal";
 
 /** An email being written. Each one has a tab under the reading pane. */
@@ -569,6 +580,7 @@ export default function MailApp({ email, build }: { email: string; build: string
                   <Group label="This email">
                     <Btn disabled={!message} icon={<Print size={17} />} label="Print" onClick={printOpen} />
                     <Btn disabled={!message} icon={<Download size={17} />} label="Save as .eml" onClick={saveAsFile} />
+                    <Btn soon icon={<Upload size={17} />} label="Import mail" />
                   </Group>
                   <Group label="Account">
                     <Btn icon={<Signature size={17} />} label="Signatures" onClick={() => setSettingsPage("signatures")} />
@@ -586,6 +598,7 @@ export default function MailApp({ email, build }: { email: string; build: string
                     <Btn disabled={!targets.length} icon={<Trash size={17} />} label={role === "trash" ? "Delete for good" : "Delete"} onClick={() => act("trash", targets)} />
                     {role !== "archive" && <Btn disabled={!targets.length} icon={<Archive size={17} />} label="Archive" onClick={() => act("archive", targets)} />}
                     <Btn disabled={!targets.length} icon={<Spam size={17} />} label={role === "junk" ? "Not spam" : "Spam"} onClick={() => act(role === "junk" ? "notspam" : "spam", targets)} />
+                    <Btn soon icon={<Shield size={17} />} label="Block sender" />
                   </Group>
                   <Group label="Respond">
                     <Btn disabled={!message} icon={<Reply size={17} />} label="Reply" onClick={() => message && compose(replyDraft(latestFromOthers(), email, false))} />
@@ -607,14 +620,21 @@ export default function MailApp({ email, build }: { email: string; build: string
                           className="h-[30px] w-[130px] rounded-lg border border-line-strong bg-white px-2 text-[13.5px] text-ink hover:bg-paper"
                         />
                       </span>
+                      <SmallBtn soon icon={<Log size={15} />} label="Rules" caret />
                     </Rows>
                   </Group>
                   <Group label="Tags">
                     <Btn disabled={!targets.length} icon={<EnvelopeOpen size={17} />} label={allTargetsRead ? "Mark unread" : "Mark read"} onClick={() => act(allTargetsRead ? "unread" : "read", targets)} />
                     <Btn disabled={!targets.length} icon={<Star size={17} filled={allTargetsStarred} />} label={allTargetsStarred ? "Unstar" : "Star"} onClick={() => act(allTargetsStarred ? "unflag" : "flag", targets)} />
+                    <Btn soon icon={<Tag size={17} />} label="Categorize" caret />
+                    <Btn soon icon={<Pin size={17} />} label="Pin" />
+                    <Btn soon icon={<Clock size={17} />} label="Snooze" caret />
                   </Group>
                   <Group label="Print">
                     <Btn disabled={!message} icon={<Print size={17} />} label="Print" onClick={printOpen} />
+                  </Group>
+                  <Group label="Undo">
+                    <Btn soon icon={<Undo size={17} />} label="Undo" />
                   </Group>
                 </RibbonRow>
               )}
@@ -622,11 +642,15 @@ export default function MailApp({ email, build }: { email: string; build: string
                 <RibbonRow>
                   <Group label="Messages">
                     <Btn pressed={grouping} icon={<EnvelopeOpen size={17} />} label="Conversations" title={grouping ? "Replies show as one row. Click to show emails one by one." : "Click to group replies into conversations."} onClick={() => setGrouping(!grouping)} />
+                    <Btn soon icon={<TextIcon size={17} />} label="Message preview" caret />
+                    <Btn soon icon={<Search size={17} />} label="Zoom" />
                     <Btn icon={<Refresh size={17} />} label="Sync" onClick={() => { loadList(); loadFolders(); }} />
                   </Group>
                   <Group label="Layout">
                     <Btn icon={<RibbonIcon size={17} />} label={ribbonMode === "classic" ? "Simplified ribbon" : "Classic ribbon"} onClick={toggleRibbon} />
                     <Btn pressed={paneOpen} icon={<PaneIcon size={17} />} label="Folder pane" onClick={() => setPaneOpen((v) => !v)} />
+                    <Btn soon icon={<ReadingPaneIcon size={17} />} label="Reading pane" caret />
+                    <Btn soon icon={<Bullets size={17} />} label="Density" caret />
                   </Group>
                 </RibbonRow>
               )}

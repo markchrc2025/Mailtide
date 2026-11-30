@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { bareAddress, defaultSignature, EMAIL_FONTS, fontNameOf, initialBodyHtml, isEmail, sizeLabelOf, unwrapSent, linesToHtml, mergeSuggestions, signatureHtml, splitTyped, suggest, type Suggestion } from "../src/lib/compose.ts";
+import { bareAddress, defaultSignature, EMAIL_FONTS, defaultHighlight, fontNameOf, initialBodyHtml, isEmail, sizeLabelOf, unwrapSent, linesToHtml, mergeSuggestions, signatureHtml, splitTyped, suggest, type Suggestion } from "../src/lib/compose.ts";
 
 const SIG = "Thank you,\n\nChristian R. Canlubo\nSentire Solutions";
 const SHORT = "Thanks,\nChristian";
@@ -123,8 +123,29 @@ test("every email font carries a fallback and a name that reads back", () => {
   }
 });
 
-test("the size shown is 11 until a size is set", () => {
-  assert.equal(sizeLabelOf(""), "11");
+test("the size shown is 12 until a size is set", () => {
+  assert.equal(sizeLabelOf(""), "12");
   assert.equal(sizeLabelOf("5"), "18");
   assert.equal(sizeLabelOf("3"), "12");
+});
+
+test("a complete typed address is kept, not swapped for a look-alike (MTD-115)", () => {
+  // One letter before the @ is too little to guess a person from.
+  assert.deepEqual(suggest(pool, "c@example.com", []).map((s) => s.address), []);
+  const near = suggest(pool, "ccanlubo@sentire.solutions", []);
+  assert.equal(near[0]?.address, "crcanlubo@sentire.solutions");
+  assert.equal(defaultHighlight("ccanlubo@sentire.solutions", near), -1);
+  assert.equal(defaultHighlight("cr", suggest(pool, "cr", [])), 0);
+  const exact = suggest(pool, "crcanlubo@sentire.solutions", []);
+  assert.equal(defaultHighlight("CRCanlubo@sentire.solutions", exact), 0);
+  assert.equal(defaultHighlight("zzz", []), -1);
+});
+
+test("a shared mailbox found in the organization list is labelled as shared", () => {
+  const merged = mergeSuggestions([
+    [{ name: "Support", address: "support@sentire.solutions", source: "org" }],
+    [{ name: "Support", address: "support@sentire.solutions", source: "shared" }],
+  ]);
+  assert.equal(merged.length, 1);
+  assert.equal(merged[0].source, "shared");
 });

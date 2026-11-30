@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { api, fileSize, splitAddresses, type Attachment } from "@/lib/client";
-import { DEFAULT_SIZE, EMAIL_FONTS, FONT_SIZES, QUOTE_ATTR, SIG_ATTR, defaultSignature, fontNameOf, sizeLabelOf, escapeHtml, initialBodyHtml, isEmail, linesToHtml, type Importance, type SignatureData, type Suggestion } from "@/lib/compose";
+import { EMAIL_FONTS, FONT_SIZES, QUOTE_ATTR, SIG_ATTR, defaultSignature, fontNameOf, sizeLabelOf, escapeHtml, initialBodyHtml, isEmail, linesToHtml, type Importance, type SignatureData, type Suggestion } from "@/lib/compose";
 import { printEmail } from "@/lib/print";
 import { askConfirm, askText } from "./Dialogs";
 import {
@@ -15,6 +15,7 @@ import {
   ChevronDown,
   ClearFormat,
   Clip,
+  Clock,
   Close,
   Emoji,
   High,
@@ -24,6 +25,7 @@ import {
   Low,
   Numbers,
   Outdent,
+  Picture,
   Print,
   Quote,
   Redo,
@@ -31,6 +33,7 @@ import {
   Send,
   Signature as SignatureIcon,
   Strike,
+  Table,
   TextIcon,
   Trash,
   Underline,
@@ -470,7 +473,7 @@ export default function Composer({
             label="Font size"
             value={sizeNow}
             placeholder={sizeNow}
-            options={sizeNow === DEFAULT_SIZE ? [{ value: DEFAULT_SIZE, label: DEFAULT_SIZE }, ...SIZE_OPTIONS] : SIZE_OPTIONS}
+            options={SIZE_OPTIONS}
             onChange={(label) => {
               const step = FONT_SIZES.find((z) => z.label === label)?.step;
               if (step) fmt("fontSize", step);
@@ -547,6 +550,10 @@ export default function Composer({
               <SmallBtn keepFocus icon={<SignatureIcon size={15} />} label="Signature" caret onClick={openMenu("sig")} />
               <SmallBtn keepFocus icon={<Emoji size={15} />} label="Emoji" caret onClick={openMenu("emoji")} />
             </>
+            <>
+              <SmallBtn soon icon={<Picture size={15} />} label="Pictures" />
+              <SmallBtn soon icon={<Table size={15} />} label="Table" caret />
+            </>
           </Rows>
         </Group>
         {tags}
@@ -558,6 +565,8 @@ export default function Composer({
           <Btn disabled={plain} keepFocus icon={<LinkIcon size={17} />} label="Link" onClick={addLink} />
           <Btn keepFocus icon={<SignatureIcon size={17} />} label="Signature" caret onClick={openMenu("sig")} />
           <Btn keepFocus icon={<Emoji size={17} />} label="Emoji" caret onClick={openMenu("emoji")} />
+          <Btn soon icon={<Picture size={17} />} label="Pictures" />
+          <Btn soon icon={<Table size={17} />} label="Table" caret />
         </Group>
       </RibbonRow>
     ) : ribbonTab === "Format text" ? (
@@ -568,11 +577,20 @@ export default function Composer({
       </RibbonRow>
     ) : ribbonTab === "Options" ? (
       <RibbonRow>
+        <Group label="Send">
+          <Btn soon icon={<Clock size={17} />} label="Schedule send" />
+        </Group>
         <Group label="Show fields">
           <Rows>
             <Check label="Show Bcc" checked={showBcc} onChange={setShowBcc} />
             <Check label="Show Cc" checked={showCc} onChange={setShowCc} />
             {fromOptions.length > 1 && <Check label="Show From" checked={showFrom} onChange={setShowFrom} />}
+          </Rows>
+        </Group>
+        <Group label="Tracking">
+          <Rows>
+            <Check soon label="Request delivery receipt" checked={false} onChange={() => {}} />
+            <Check soon label="Request read receipt" checked={false} onChange={() => {}} />
           </Rows>
         </Group>
         {tags}
@@ -584,6 +602,7 @@ export default function Composer({
         </Group>
         <Group label="Save">
           <Btn icon={<Save size={17} />} label={busy === "draft" ? "Saving..." : "Save draft"} disabled={!!busy} onClick={saveNow} />
+          <Btn soon icon={<TextIcon size={17} />} label="Mail template" caret />
         </Group>
       </RibbonRow>
     ) : null;

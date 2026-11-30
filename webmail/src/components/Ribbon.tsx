@@ -46,13 +46,19 @@ type BtnProps = {
   primary?: boolean;
   caret?: boolean;
   pressed?: boolean;
+  /** Not built yet: shown greyed out with a "coming soon" hint, and does nothing. */
+  soon?: boolean;
   /** Keep the cursor where it is in the message (formatting buttons). */
   keepFocus?: boolean;
   title?: string;
 };
 
 /** A command with its name: a big button on the tall ribbon, a small one on the single line. */
-export function Btn({ icon, label, onClick, disabled, primary, caret, pressed, keepFocus, title }: BtnProps) {
+export function Btn({ icon, label, onClick, disabled, primary, caret, pressed, keepFocus, title, soon }: BtnProps) {
+  if (soon) {
+    onClick = undefined;
+    title = `${label}: coming soon`;
+  }
   const mode = useContext(RibbonModeContext);
   const hold = keepFocus ? (e: React.MouseEvent) => e.preventDefault() : undefined;
   const state = pressed ? "bg-[#FBF3EE] shadow-[inset_0_0_0_1px_#F0C9B6]" : "hover:bg-bg";
@@ -62,9 +68,10 @@ export function Btn({ icon, label, onClick, disabled, primary, caret, pressed, k
         onClick={onClick}
         onMouseDown={hold}
         disabled={disabled}
+        aria-disabled={soon || undefined}
         aria-pressed={pressed}
         title={title}
-        className={`flex h-[34px] flex-none items-center gap-1.5 whitespace-nowrap rounded-lg px-2 text-[13.5px] disabled:cursor-default disabled:opacity-40 ${
+        className={`flex h-[34px] flex-none items-center gap-1.5 whitespace-nowrap rounded-lg px-2 text-[13.5px] disabled:cursor-default disabled:opacity-40 aria-disabled:cursor-default aria-disabled:opacity-40 aria-disabled:hover:bg-transparent ${
           primary ? "bg-orange px-3 font-semibold text-white hover:bg-orange-press" : `text-ink ${state} disabled:hover:bg-transparent`
         }`}
       >
@@ -78,9 +85,10 @@ export function Btn({ icon, label, onClick, disabled, primary, caret, pressed, k
       onClick={onClick}
       onMouseDown={hold}
       disabled={disabled}
+      aria-disabled={soon || undefined}
       aria-pressed={pressed}
       title={title}
-      className={`flex h-[70px] min-w-[56px] max-w-[84px] flex-none flex-col items-center gap-1 rounded-lg px-1.5 pt-2 text-center text-[12.5px] leading-[1.15] text-ink disabled:cursor-default disabled:opacity-40 disabled:hover:bg-transparent ${state}`}
+      className={`flex h-[70px] min-w-[56px] max-w-[84px] flex-none flex-col items-center gap-1 rounded-lg px-1.5 pt-2 text-center text-[12.5px] leading-[1.15] text-ink disabled:cursor-default disabled:opacity-40 disabled:hover:bg-transparent aria-disabled:cursor-default aria-disabled:opacity-40 aria-disabled:hover:bg-transparent ${state}`}
     >
       <span className={`flex [&>svg]:h-6 [&>svg]:w-6 ${primary ? "text-orange" : "text-ink-soft"}`}>{icon}</span>
       <span>{label}</span>
@@ -90,16 +98,17 @@ export function Btn({ icon, label, onClick, disabled, primary, caret, pressed, k
 }
 
 /** A small icon-only command (formatting), the same on both ribbons. */
-export function IconBtn({ icon, label, onClick, disabled, pressed, keepFocus = true }: Omit<BtnProps, "primary" | "caret">) {
+export function IconBtn({ icon, label, onClick, disabled, pressed, keepFocus = true, soon }: Omit<BtnProps, "primary" | "caret">) {
   return (
     <button
-      onClick={onClick}
+      onClick={soon ? undefined : onClick}
       onMouseDown={keepFocus ? (e) => e.preventDefault() : undefined}
       disabled={disabled}
+      aria-disabled={soon || undefined}
       aria-label={label}
       aria-pressed={pressed}
-      title={label}
-      className={`flex h-[30px] w-[30px] flex-none items-center justify-center rounded-[7px] text-ink-soft disabled:cursor-default disabled:opacity-40 ${
+      title={soon ? `${label}: coming soon` : label}
+      className={`flex h-[30px] w-[30px] flex-none items-center justify-center rounded-[7px] text-ink-soft disabled:cursor-default disabled:opacity-40 aria-disabled:cursor-default aria-disabled:opacity-40 aria-disabled:hover:bg-transparent ${
         pressed ? "bg-[#FBF3EE] shadow-[inset_0_0_0_1px_#F0C9B6]" : "hover:bg-bg hover:text-ink disabled:hover:bg-transparent"
       }`}
     >
@@ -109,14 +118,16 @@ export function IconBtn({ icon, label, onClick, disabled, pressed, keepFocus = t
 }
 
 /** A small command with its name, used where several stack in one group. */
-export function SmallBtn({ icon, label, onClick, disabled, pressed, caret, keepFocus }: BtnProps) {
+export function SmallBtn({ icon, label, onClick, disabled, pressed, caret, keepFocus, soon }: BtnProps) {
   return (
     <button
-      onClick={onClick}
+      onClick={soon ? undefined : onClick}
       onMouseDown={keepFocus ? (e) => e.preventDefault() : undefined}
       disabled={disabled}
+      aria-disabled={soon || undefined}
       aria-pressed={pressed}
-      className={`flex h-[23px] flex-none items-center gap-1.5 whitespace-nowrap rounded-md px-1.5 text-[13px] text-ink disabled:cursor-default disabled:opacity-40 ${
+      title={soon ? `${label}: coming soon` : undefined}
+      className={`flex h-[23px] flex-none items-center gap-1.5 whitespace-nowrap rounded-md px-1.5 text-[13px] text-ink disabled:cursor-default disabled:opacity-40 aria-disabled:cursor-default aria-disabled:opacity-40 aria-disabled:hover:bg-transparent ${
         pressed ? "bg-[#FBF3EE] shadow-[inset_0_0_0_1px_#F0C9B6]" : "hover:bg-bg disabled:hover:bg-transparent"
       }`}
     >
@@ -143,10 +154,10 @@ export function Rows({ children }: { children: React.ReactNode }) {
   );
 }
 
-export function Check({ label, checked, onChange }: { label: string; checked: boolean; onChange: (v: boolean) => void }) {
+export function Check({ label, checked, onChange, soon }: { label: string; checked: boolean; onChange: (v: boolean) => void; soon?: boolean }) {
   return (
-    <label className="flex h-[23px] flex-none cursor-pointer items-center gap-1.5 whitespace-nowrap px-1 text-[13px] text-ink">
-      <input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} className="h-[15px] w-[15px] accent-[#E8693A]" />
+    <label title={soon ? `${label}: coming soon` : undefined} className={`flex h-[23px] flex-none items-center gap-1.5 whitespace-nowrap px-1 text-[13px] text-ink ${soon ? "cursor-default opacity-40" : "cursor-pointer"}`}>
+      <input type="checkbox" checked={checked} disabled={soon} onChange={(e) => onChange(e.target.checked)} className="h-[15px] w-[15px] accent-[#E8693A]" />
       {label}
     </label>
   );
