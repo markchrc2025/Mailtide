@@ -112,7 +112,10 @@ function setSignatureIn(root: HTMLElement, body: string) {
   const quote = root.querySelector(`[${QUOTE_ATTR}]`);
   const before = quote && isBlank(quote.previousElementSibling) ? quote.previousElementSibling : quote;
   root.insertBefore(sig, before);
-  if (!isBlank(sig.previousElementSibling)) sig.insertAdjacentHTML("beforebegin", sig.previousElementSibling ? BLANK : BLANK + BLANK);
+  // An email with nothing written yet keeps a line to type on and an empty line above the signature.
+  const prev = sig.previousElementSibling;
+  if (!prev) sig.insertAdjacentHTML("beforebegin", BLANK + BLANK);
+  else if (!isBlank(prev) || !prev.previousElementSibling) sig.insertAdjacentHTML("beforebegin", BLANK);
 }
 
 /**

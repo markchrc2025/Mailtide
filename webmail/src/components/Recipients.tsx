@@ -146,7 +146,7 @@ export default function Recipients({
             // Leaving the line locks in what was typed, so nothing is lost.
             if (text.trim()) add([text]);
           }}
-          className="h-7 min-w-[140px] flex-1 bg-transparent text-sm text-ink outline-none"
+          className="h-7 min-w-[140px] flex-1 bg-transparent text-sm text-ink outline-none focus-visible:outline-none"
         />
         {trailing}
         {matches.length > 0 && (

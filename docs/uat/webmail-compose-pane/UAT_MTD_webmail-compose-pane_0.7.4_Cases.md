@@ -1,21 +1,21 @@
-# UAT cases: MailTide webmail 0.7.3, writing an email in the reading pane, with the full ribbon
+# UAT cases: MailTide webmail 0.7.4, writing an email in the reading pane, with the full ribbon
 
 - **Product:** MailTide web app (Sentire Mail)
 - **Project key:** MTD
 - **Process:** Writing an email in the reading pane (Outlook style): the full ribbon (File, Home, View, Help, and Message, Insert, Format text, Options while writing) with expand and collapse, open-item tabs under the pane, recipient suggestions with Tab to lock in, formatted text, signatures with defaults per mailbox and team signatures for shared mailboxes, drafts that save by themselves
-- **Build:** webmail 0.7.3 (shown on the Help tab of the ribbon and at /api/health); includes 0.6.0 to 0.7.2
-- **Commit:** markchrc2025/Mailtide branch mailtide-webmail, commit 01dfacd "MailTide Web 0.7.3" (folder webmail)
+- **Build:** webmail 0.7.4 (shown on the Help tab of the ribbon and at /api/health); includes 0.6.0 to 0.7.3
+- **Commit:** markchrc2025/Mailtide branch mailtide-webmail, commit "MailTide Web 0.7.4" (folder webmail)
 - **Environment:** Production, https://mailtide.sentire.solutions (Dokploy app MailTide Web)
 - **Test accounts:** CRCanlubo@sentire.solutions (Org Owner, member of Support with Full access); a second mailbox with the Member role for MTD-CP-019 and MTD-CP-028. Send test emails only to these mailboxes or to an address the owner controls. Do not leave a tab open on a mailbox whose sign-in fails.
-- **Test data setup:** At least one contact in Contacts with an email address; at least one email in Sent; the shared mailbox support@sentire.solutions. No signatures need to exist before the run (MTD-CP-008 creates them).
+- **Test data setup:** At least one contact in Contacts with an email address (the owner adds one, or allows the tester in the run prompt to create "UAT CP007 Contact" with christian.canlubo@mcrctas.com); at least one email in Sent; the shared mailbox support@sentire.solutions. No signatures need to exist before the run (MTD-CP-008 creates them). Only the owner can do: every sign-in (including MTD-CP-031), a real clipboard paste in MTD-CP-006, and closing the browser's print box in MTD-CP-023 and MTD-CP-026. Keep the computer awake for the whole run.
 - **Out of scope:** Commands shown greyed out with "coming soon": Block sender, Rules, Categorize, Pin, Snooze, Undo (Home); Message preview, Zoom, Reading pane, Density; Import mail; Pictures, Table; Schedule send (MTD-114), delivery and read receipts, Mail template. Formatted signatures in Settings (a signature is plain text until it is in an email). Opening an email in its own window. Draw tab and Microsoft-only items.
-- **Known issues:** A new email has one empty line above the signature, not two, and the To line shows an orange box while the cursor is in it (both fixed in the next build, waiting for the owner's yes). Text pasted into a message arrives without its formatting (by design). A draft with more than 5 MB of attachments is saved only on Save draft or when its tab is closed. Bcc of a saved draft is not restored when the draft is opened again. Print opens a small window: the browser must allow pop-ups for MailTide. A font that is not installed on the reader's computer shows as its fallback. The test mailbox test@mailtide.sentire.solutions was being refused by the mail server on 30 Nov (cause unknown): sign it out and in again before using it.
+- **Known issues:** Text pasted into a message arrives without its formatting (by design). A draft with more than 5 MB of attachments is saved only on Save draft or when its tab is closed. Bcc of a saved draft is not restored when the draft is opened again. Print opens a small window: the browser must allow pop-ups for MailTide. A font that is not installed on the reader's computer shows as its fallback. The test mailbox test@mailtide.sentire.solutions was being refused by the mail server on 30 Nov (cause unknown): sign it out and in again before using it.
 - **UAT task:** MTD-113 (MTD-112, stages 1 and 2)
 - **Prepared by:** Claude (claude.ai build chat), 2026-11-30
 
-Workbook in the repo: `docs/uat/webmail-compose-pane/UAT_MTD_webmail-compose-pane_0.7.3.xlsx`
+Workbook in the repo: `docs/uat/webmail-compose-pane/UAT_MTD_webmail-compose-pane_0.7.4.xlsx`
 
-31 cases. Run all of them on 0.7.3: the 7 cases run on 0.7.1 (partial run of 30 Nov) count as not run, because the screens changed. MTD-CP-005 is the retest of MTD-115. MTD-CP-029 to 031 are new.
+31 cases. Run all of them on 0.7.4: the 7 cases run on 0.7.1 (partial run of 30 Nov) count as not run, because the screens changed. MTD-CP-005 is the retest of MTD-115. MTD-CP-029 to 031 are new.
 
 ## MTD-CP-001 (Compose, P1): New email opens in the reading pane, not in a popup
 
@@ -74,7 +74,7 @@ Workbook in the repo: `docs/uat/webmail-compose-pane/UAT_MTD_webmail-compose-pan
 
 **Expected**
 
-1. A list opens under the line. Each row shows a name, an address and where it comes from. The first row is highlighted
+1. A list opens under the line. No orange box is drawn around the To line while typing; only its underline turns orange. Each row shows a name, an address and where it comes from. The first row is highlighted
 2. The highlighted person becomes a chip in the To line; the cursor stays in the To line
 3. A new list opens (Support)
 4. Support becomes a second chip
@@ -92,13 +92,15 @@ Workbook in the repo: `docs/uat/webmail-compose-pane/UAT_MTD_webmail-compose-pan
 
 1. In To type a letter that matches several people, press Arrow Down, then Tab
 2. Type letters of another person and click a row with the mouse
-3. Type: ccanlubo@sentire.solutions (the r is missing)
+3. Type: ccanlubo@sentire.solutions (the r is missing). Do not press Tab yet
+4. Press Arrow Down, then Tab
 
 **Expected**
 
 1. The second row is the one added
 2. The clicked person is added and the cursor is still in the To line
-3. crcanlubo@sentire.solutions is listed but not highlighted, and the hint under the list says Tab or Enter keeps the address as typed
+3. crcanlubo@sentire.solutions is listed but not highlighted, and the hint under the list says Tab or Enter keeps the address as typed (changed by the MTD-115 fix: Tab alone would keep ccanlubo@)
+4. Arrow Down highlights crcanlubo@sentire.solutions and Tab adds it as the chip
 
 - [ ] Result:
 
@@ -156,7 +158,7 @@ Workbook in the repo: `docs/uat/webmail-compose-pane/UAT_MTD_webmail-compose-pan
 
 **Steps**
 
-1. Type the first letters of a person saved in Contacts
+1. Type the first letters of a person saved in Contacts (see Test data setup on the cover)
 2. Type the first letters of a colleague mailbox in the organization
 3. Type the first letters of an address you only emailed before (not a contact)
 
@@ -206,7 +208,7 @@ Workbook in the repo: `docs/uat/webmail-compose-pane/UAT_MTD_webmail-compose-pan
 
 **Expected**
 
-1. The message holds an empty first line, then the "Full" signature. The cursor is in the To line
+1. The message holds an empty first line, an empty line, then the "Full" signature. The cursor is in the To line
 2. The tab closes and nothing is saved to Drafts
 
 - [ ] Result:
@@ -524,7 +526,7 @@ Workbook in the repo: `docs/uat/webmail-compose-pane/UAT_MTD_webmail-compose-pan
 1. A small window opens with the subject, From, To, Date and the email, and the print box appears
 2. A file named email-[number].eml downloads; it opens in a mail program
 3. The shortcuts show at the right of the group
-4. A message says Connected with the build number 0.7.3
+4. A message says Connected with the build number 0.7.4
 5. A new email to support@sentire.solutions with the subject "MailTide feedback" opens in the reading pane
 
 - [ ] Result:
