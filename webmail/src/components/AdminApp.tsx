@@ -1156,19 +1156,35 @@ function Records({ checks }: { checks: Check[] }) {
 function ConnectDomain({ onClose, onDone, flash }: { onClose: () => void; onDone: () => void; flash: (t: string) => void }) {
   const [step, setStep] = useState(0);
   const [domain, setDomain] = useState("");
+  const [record, setRecord] = useState<{ type: string; name: string; value: string } | null>(null);
   const [checks, setChecks] = useState<Check[]>([]);
-  const [ready, setReady] = useState(false);
+  const [live, setLive] = useState(false);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const steps = ["Enter domain", "Check plan", "Add DNS records", "Verify", "Go live"];
-  async function add() {
+  const steps = ["Enter domain", "Prove it is yours", "Add DNS records", "Go live"];
+  async function start() {
     setBusy(true);
     setError("");
     try {
-      const r = await api<{ checks: Check[]; ready: boolean }>("/api/admin/domains", { method: "POST", body: JSON.stringify({ domain }) });
-      setChecks(r.checks);
-      setReady(r.ready);
-      setStep(r.ready ? 4 : 2);
+      const r = await api<{ domain: string; record: { type: string; name: string; value: string } }>("/api/admin/domains", { method: "POST", body: JSON.stringify({ domain, action: "start" }) });
+      setDomain(r.domain);
+      setRecord(r.record);
+      setStep(1);
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function prove() {
+    setBusy(true);
+    setError("");
+    try {
+      const r = await api<{ verified: boolean; checks?: Check[]; live?: boolean }>("/api/admin/domains", { method: "POST", body: JSON.stringify({ domain, action: "verify" }) });
+      if (!r.verified) return flash("The TXT record is not found yet. DNS changes can take up to an hour.");
+      setChecks(r.checks || []);
+      setLive(!!r.live);
+      setStep(r.live ? 3 : 2);
       onDone();
     } catch (e) {
       setError((e as Error).message);
@@ -1179,11 +1195,12 @@ function ConnectDomain({ onClose, onDone, flash }: { onClose: () => void; onDone
   async function verify() {
     setBusy(true);
     try {
-      const r = await api<{ checks: Check[]; ok: boolean }>(`/api/admin/domains?check=${encodeURIComponent(domain)}`);
+      const r = await api<{ checks: Check[]; ok: boolean; live: boolean }>(`/api/admin/domains?check=${encodeURIComponent(domain)}`);
       setChecks(r.checks);
-      setReady(r.ok);
-      setStep(r.ok ? 4 : 3);
-      if (!r.ok) flash("Some records are not found yet. DNS changes can take up to an hour.");
+      setLive(r.live);
+      setStep(r.live ? 3 : 2);
+      if (!r.live) flash("MX and SPF are not found yet. DNS changes can take up to an hour.");
+      else onDone();
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -1201,11 +1218,11 @@ function ConnectDomain({ onClose, onDone, flash }: { onClose: () => void; onDone
             <button onClick={onClose} className={btn}>
               Cancel
             </button>
-            <button onClick={add} disabled={busy || !domain.trim()} className={btnP}>
-              {busy ? "Adding..." : "Continue"}
+            <button onClick={start} disabled={busy || !domain.trim()} className={btnP}>
+              {busy ? "Checking..." : "Continue"}
             </button>
           </>
-        ) : step === 4 ? (
+        ) : step === 3 ? (
           <button onClick={onClose} className={btnP}>
             Done
           </button>
@@ -1214,8 +1231,8 @@ function ConnectDomain({ onClose, onDone, flash }: { onClose: () => void; onDone
             <button onClick={onClose} className={btn}>
               I&apos;ll finish later
             </button>
-            <button onClick={verify} disabled={busy} className={btnP}>
-              {busy ? "Checking..." : "Check records now"}
+            <button onClick={step === 1 ? prove : verify} disabled={busy} className={btnP}>
+              {busy ? "Checking..." : step === 1 ? "Check the TXT record" : "Check records now"}
             </button>
           </>
         )
@@ -1238,19 +1255,50 @@ function ConnectDomain({ onClose, onDone, flash }: { onClose: () => void; onDone
           <span className="text-[12.5px] font-normal text-muted">The domain must already be yours, at GoDaddy, Cloudflare or another DNS provider.</span>
         </label>
       )}
-      {step > 0 && (
+      {step === 1 && record && (
         <>
-          <div className="flex items-center gap-2.5 rounded-[10px] bg-[#E4F0E6] px-3 py-2.5 text-[13.5px] text-[#2C6B3A]">
-            <Shield size={16} /> Your plan includes your own domain.
+          <div>
+            <b className="text-[15px] font-semibold">Prove that {domain} is yours</b>
+            <p className="m-0 mt-1 text-[13px] text-muted">
+              Add this one record where your domain is managed. It only proves ownership; your mail keeps working as it does today. The first organization to add it owns the domain on MailTide.
+            </p>
           </div>
-          {step < 4 ? (
+          <div className="overflow-x-auto rounded-[10px] border border-line">
+            <table className="w-full border-collapse">
+              <thead>
+                <tr>
+                  <th className={th}>Type</th>
+                  <th className={th}>Name (Host)</th>
+                  <th className={th}>Value</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td className={td}>{record.type}</td>
+                  <td className={td}>
+                    <code>{record.name}</code>
+                  </td>
+                  <td className={`${td} break-all`}>
+                    <code>{record.value}</code>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </>
+      )}
+      {step >= 2 && (
+        <>
+          {step === 2 ? (
             <div>
               <b className="text-[15px] font-semibold">Add these records at your DNS provider for {domain}</b>
-              <p className="m-0 mt-1 text-[13px] text-muted">Copy each value into GoDaddy, Cloudflare or wherever your domain is managed, then click Check records now. Sentire finishes the sending setup once they check out.</p>
+              <p className="m-0 mt-1 text-[13px] text-muted">
+                {domain} is proved and added to your organization. Mail starts arriving in MailTide once MX and SPF are in place. Sentire finishes the sending setup.
+              </p>
             </div>
           ) : (
             <p className="m-0 text-sm">
-              <b>{domain} is ready.</b> {ready ? "Mail for this domain now arrives in MailTide. Create mailboxes for it under Mailboxes." : ""}
+              <b>{domain} is live.</b> {live ? "Mail for this domain now arrives in MailTide. Create mailboxes for it under Mailboxes." : ""}
             </p>
           )}
           <Records checks={checks} />

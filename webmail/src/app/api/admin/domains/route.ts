@@ -4,16 +4,21 @@ import { adminRoute, audit } from "@/lib/org";
 import { mailcow } from "@/lib/mailcow";
 import { checkDomain } from "@/lib/dnscheck";
 import { adminFail } from "@/lib/adminhttp";
+import { q } from "@/lib/db";
+import { verifyValue } from "@/lib/domainrules";
+import { attachDomain, dnsStatus, domainProblem, normDomain, startClaim, verifyClaim, type Claim } from "@/lib/connect";
 
 export const dynamic = "force-dynamic";
 
 /** The organization's domains with a live DNS check, or one domain's check (?check=domain) for the setup window. */
-export const GET = adminRoute(async ({ org }, req: Request) => {
+export const GET = adminRoute(async ({ org, user }, req: Request) => {
   const one = new URL(req.url).searchParams.get("check");
   try {
     if (one) {
-      const dk = await mailcow.dkim(one).catch(() => ({}) as { dkim_selector?: string; dkim_txt?: string });
-      return json({ domain: one, ...(await checkDomain(one, { selector: dk.dkim_selector, txt: dk.dkim_txt })) });
+      // Only the organization's own domains; checking also switches a domain live once MX and SPF point here.
+      if (!org.domains.includes(one.toLowerCase())) return fail("That domain is not in your organization.", 403);
+      const s = await dnsStatus(one.toLowerCase(), org.id, user.email);
+      return json({ domain: one, checks: s.checks, ok: s.ok, live: s.live });
     }
     const all = (await mailcow.domains()).filter((d) => org.domains.includes(d.domain_name));
     const domains = await Promise.all(
@@ -28,24 +33,35 @@ export const GET = adminRoute(async ({ org }, req: Request) => {
   }
 });
 
-const Body = z.object({ domain: z.string().trim().toLowerCase().regex(/^(?!-)[a-z0-9-]{1,63}(\.[a-z0-9-]{1,63})+$/, "Type a domain like yourcompany.com") });
+const Body = z.object({ domain: z.string().trim().min(3).max(253), action: z.enum(["start", "verify"]).default("start") });
 
-/** Adds a domain in mailcow (step 1 of Connect a domain). Sending through Postal is set up by Sentire after the records check out. */
+/**
+ * Adds a domain to the organization (plan O3): first a TXT record proves the organization controls it,
+ * then the domain goes on the mail server (not taking mail until its MX points here).
+ */
 export const POST = adminRoute(async ({ user, org }, req: Request) => {
   const p = Body.safeParse(await req.json().catch(() => null));
-  if (!p.success) return fail(p.error.issues[0]?.message || "Type a domain.");
-  const { domain } = p.data;
+  if (!p.success) return fail("Type a domain like yourcompany.com");
+  const domain = normDomain(p.data.domain);
   try {
-    const exists = (await mailcow.domains()).some((d) => d.domain_name === domain);
-    if (!exists) {
-      await mailcow.addDomain(domain, `${org.name} (added in MailTide admin)`);
-      await audit(org.id, user.email, "Domains", `Domain ${domain} added; waiting for DNS records`);
-    } else if (!org.domains.includes(domain)) {
-      return fail("That domain is already on MailTide under another organization.", 409);
+    if (p.data.action === "start") {
+      const problem = await domainProblem(domain);
+      if (problem) return fail(problem, 409);
+      const c = await startClaim(domain, user.email, org.id);
+      await audit(org.id, user.email, "Domains", `Started connecting ${domain}`);
+      return json({ domain, record: { type: "TXT", name: "@", value: verifyValue(c.token) } });
     }
-    const dk = await mailcow.dkim(domain).catch(() => ({}) as { dkim_selector?: string; dkim_txt?: string });
-    const c = await checkDomain(domain, { selector: dk.dkim_selector, txt: dk.dkim_txt });
-    return json({ added: true, domain, checks: c.checks, ready: c.ok });
+    const c = (await q<Claim>("select * from domain_claims where domain = $1 and claimant = $2 and org_id = $3", [domain, user.email.toLowerCase(), org.id]))[0];
+    if (!c) return fail("Start again: type the domain.", 409);
+    const r = await verifyClaim(c);
+    if (r === "taken") return fail("Someone else proved this domain first. If it is yours, contact Sentire support.", 409);
+    if (r === "waiting") return json({ domain, verified: false });
+    if (!c.completed_at) {
+      await attachDomain(domain, org.id, org.name, user.email);
+      await q("update domain_claims set completed_at = now() where domain = $1 and claimant = $2", [domain, user.email.toLowerCase()]);
+    }
+    const s = await dnsStatus(domain, org.id, user.email);
+    return json({ domain, verified: true, checks: s.checks, live: s.live });
   } catch (e) {
     return adminFail(e);
   }

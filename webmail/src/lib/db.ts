@@ -94,6 +94,31 @@ create table if not exists personal_accounts (
   created_at timestamptz not null default now()
 );
 create unique index if not exists personal_recovery on personal_accounts (lower(recovery_email));
+-- O3 (1 Dec 2026): proving a domain, and Complimentary plans granted by the Platform Owner.
+create table if not exists domain_claims (
+  domain text not null,
+  claimant text not null,
+  org_id text,
+  token text not null,
+  created_at timestamptz not null default now(),
+  expires_at timestamptz not null default now() + interval '7 days',
+  verified_at timestamptz,
+  completed_at timestamptz,
+  primary key (domain, claimant)
+);
+create unique index if not exists domain_claims_one_winner on domain_claims (domain) where verified_at is not null;
+create table if not exists complimentary_grants (
+  id bigserial primary key,
+  email text not null,
+  plan text not null,
+  until date not null,
+  reason text not null,
+  granted_by text not null,
+  created_at timestamptz not null default now(),
+  revoked_at timestamptz,
+  used_org text
+);
+create unique index if not exists grants_one_open on complimentary_grants (lower(email)) where revoked_at is null and used_org is null;
 -- O1 (1 Dec 2026): organizations are records of their own, keyed by id.
 create table if not exists organizations (
   id text primary key,

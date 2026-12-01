@@ -181,3 +181,11 @@ test("personal addresses: reserved names, shape and look-alikes are refused", as
   for (const bad of ["admin", "support", "no.reply", "sentire.team", "mailtide1", "ab", ".ana", "ana.", "ana..reyes", "ana_reyes", "12345", "x".repeat(33)])
     assert.notEqual(localProblem(bad), null, bad);
 });
+
+test("connect a domain: shape, registry endings, shared and Sentire domains", async () => {
+  const { domainShapeProblem } = await import("../src/lib/domainrules.ts");
+  const shared = ["mail.sentire.solutions"], sentire = ["sentire.solutions"];
+  for (const ok of ["reyesbakery.ph", "mcrctas.com", "shop.example.com.ph"]) assert.equal(domainShapeProblem(ok, shared, sentire), null, ok);
+  for (const bad of ["co.uk", "com.ph", "https://x.com", "x", "-a.com", "mail.sentire.solutions", "a.mail.sentire.solutions", "sentire.solutions", "mx.sentire.solutions"])
+    assert.notEqual(domainShapeProblem(bad, shared, sentire), null, bad);
+});

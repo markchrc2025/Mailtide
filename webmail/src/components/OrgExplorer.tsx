@@ -4,7 +4,7 @@ import { api } from "@/lib/client";
 import { Shell } from "./Shell";
 import { Search } from "./Icons";
 
-type Me = { email: string; name?: string; admin?: boolean; org?: string };
+type Me = { email: string; name?: string; admin?: boolean; org?: string | null };
 
 function Node({ name, role, initials }: { name: string; role: string; initials: string }) {
   return (
