@@ -81,6 +81,19 @@ create table if not exists signatures (
   created_at timestamptz not null default now()
 );
 create index if not exists signatures_owner on signatures (owner, mailbox);
+-- O2 (1 Dec 2026): personal accounts on the shared domain.
+create table if not exists personal_accounts (
+  email text primary key,
+  name text not null,
+  recovery_email text not null,
+  confirm_token text,
+  confirmed_at timestamptz,
+  status text not null default 'active',
+  limit_stage text not null default 'new',
+  created_ip text,
+  created_at timestamptz not null default now()
+);
+create unique index if not exists personal_recovery on personal_accounts (lower(recovery_email));
 -- O1 (1 Dec 2026): organizations are records of their own, keyed by id.
 create table if not exists organizations (
   id text primary key,

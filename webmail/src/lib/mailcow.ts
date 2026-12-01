@@ -64,6 +64,9 @@ export const mailcow = {
     call("add/mailbox", { local_part: m.local_part, domain: m.domain, name: m.name, password: m.password, password2: m.password, quota: String(m.quotaMb), active: "1", force_pw_update: "0" }),
   editMailbox: (username: string, attr: Record<string, unknown>) => call("edit/mailbox", { items: [username], attr }),
   deleteMailbox: (username: string) => call("delete/mailbox", [username]),
+  /** Per-mailbox sending limit, for example 20 a day (frame s, m, h or d). */
+  rateLimit: (username: string, value: number, frame: "s" | "m" | "h" | "d") =>
+    call("edit/rl-mbox", { items: [username], attr: { rl_value: String(value), rl_frame: frame } }),
   addAlias: (address: string, goto: string) => call("add/alias", { address, goto, active: "1" }),
   deleteAlias: (id: number) => call("delete/alias", [String(id)]),
   addDomain: (domain: string, description: string) =>

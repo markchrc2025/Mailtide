@@ -174,3 +174,10 @@ test("mailparser's folded priority header reads as importance", async () => {
     assert.equal(importanceOf(String(p.headers.get("priority") ?? p.headers.get("importance") ?? ""), String(p.headers.get("x-priority") ?? "")), want);
   }
 });
+
+test("personal addresses: reserved names, shape and look-alikes are refused", async () => {
+  const { localProblem } = await import("../src/lib/names.ts");
+  for (const ok of ["ana.reyes", "ben2", "maria.santos.88"]) assert.equal(localProblem(ok), null, ok);
+  for (const bad of ["admin", "support", "no.reply", "sentire.team", "mailtide1", "ab", ".ana", "ana.", "ana..reyes", "ana_reyes", "12345", "x".repeat(33)])
+    assert.notEqual(localProblem(bad), null, bad);
+});

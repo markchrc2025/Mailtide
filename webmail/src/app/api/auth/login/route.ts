@@ -2,6 +2,8 @@ import { z } from "zod";
 import { getSession } from "@/lib/session";
 import { verifyLogin } from "@/lib/imap";
 import { fail, json } from "@/lib/http";
+import { hasDb, q } from "@/lib/db";
+import { FREE_LIMIT, NEW_DAYS, setLimit } from "@/lib/personal";
 
 const Body = z.object({
   email: z.string().trim().toLowerCase().email().max(254),
@@ -49,5 +51,19 @@ export async function POST(req: Request) {
   session.email = email;
   session.password = password;
   await session.save();
+  // A personal account's first-week sending limit ends after 7 days (checked at sign-in).
+  if (hasDb()) {
+    try {
+      const r = await q<{ email: string }>(
+        `update personal_accounts set limit_stage = 'standard'
+          where email = $1 and limit_stage = 'new' and status = 'active' and created_at < now() - ($2 || ' days')::interval
+        returning email`,
+        [email, String(NEW_DAYS)],
+      );
+      if (r.length) await setLimit(email, FREE_LIMIT);
+    } catch (e) {
+      console.error("[mailtide] limit", (e as Error).message);
+    }
+  }
   return json({ ok: true, email });
 }
