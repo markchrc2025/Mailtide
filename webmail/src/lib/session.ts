@@ -10,7 +10,16 @@ export type MailSession = {
   email?: string;
   password?: string;
   name?: string;
+  remember?: boolean;
+  /**
+   * Every account this browser knows (MTD-116, Pick an account), at most MAX_ACCOUNTS.
+   * Signed-in accounts keep their password here (sealed like the rest of the cookie);
+   * signed-out ones keep only the address. email/password above are the account in use.
+   */
+  accounts?: { email: string; password?: string; name?: string }[];
 };
+
+export { MAX_ACCOUNTS, enterAccount, forgetAccount, knownAccounts, setCurrentPassword, signOutCurrent, type KnownAccount } from "./acctlist.ts";
 
 export function sessionOptions(remember = false): SessionOptions {
   return {
@@ -26,9 +35,19 @@ export function sessionOptions(remember = false): SessionOptions {
   };
 }
 
-export async function getSession(remember = false) {
-  return getIronSession<MailSession>(await cookies(), sessionOptions(remember));
+export async function getSession(remember?: boolean) {
+  // A session keeps the lifetime it was started with ("Keep me signed in") when it is saved again.
+  const jar = await cookies();
+  if (remember === undefined) {
+    const peek = await getIronSession<MailSession>(jar, sessionOptions(false));
+    remember = !!peek.remember;
+  }
+  const s = await getIronSession<MailSession>(jar, sessionOptions(remember));
+  // Sessions from before account picking hold one account only.
+  if (s.email && s.password && !s.accounts) s.accounts = [{ email: s.email, password: s.password, name: s.name }];
+  return s;
 }
+
 
 /**
  * The signed-in person, or null. While their password is temporary ("must change"),

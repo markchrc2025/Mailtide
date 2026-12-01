@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { fail, json } from "@/lib/http";
-import { getSession, requireUser } from "@/lib/session";
+import { getSession, requireUser, setCurrentPassword, signOutCurrent } from "@/lib/session";
 import { verifyLogin } from "@/lib/imap";
 import { hasMailcow, mailcow, MailcowError } from "@/lib/mailcow";
 import { forgetMustChange } from "@/lib/mustchange";
@@ -58,12 +58,9 @@ export async function POST(req: Request) {
     ok = false;
   }
   const s = await getSession();
-  if (ok) {
-    s.password = next;
-    await s.save();
-  } else {
-    s.destroy();
-  }
+  if (ok) setCurrentPassword(s, next);
+  else signOutCurrent(s);
+  await s.save();
   const org = await orgOf(user.email);
   if (org) await audit(org.id, user.email, "Mailboxes", user.pending ? "Temporary password replaced by the user" : "Password changed by the user");
   return json({ ok: true, signedIn: ok });

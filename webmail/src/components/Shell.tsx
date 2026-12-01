@@ -98,10 +98,19 @@ export function TopBar({
     api<Me>("/api/me").then(setMe).catch(() => null);
   }, []);
 
-  async function signOut(to = "/login") {
-    await api("/api/auth/logout", { method: "POST" }).catch(() => null);
-    window.location.href = to;
+  /** Signs out the account in use; the next signed-in account takes over, otherwise Pick an account opens. */
+  async function signOut() {
+    const r = await api<{ next: string | null }>("/api/auth/logout", { method: "POST" }).catch(() => ({ next: null }));
+    window.location.href = r.next ? "/mail" : "/accounts";
   }
+  // How many other accounts are signed in on this browser (Switch account).
+  const [others, setOthers] = useState(0);
+  useEffect(() => {
+    if (panel !== "account") return;
+    api<{ accounts: { signedIn: boolean; active: boolean }[] }>("/api/auth/accounts")
+      .then((r) => setOthers(r.accounts.filter((a) => a.signedIn && !a.active).length))
+      .catch(() => null);
+  }, [panel]);
 
   const email = me?.email || "";
   const name = me?.name || "";
@@ -275,12 +284,13 @@ export function TopBar({
               </span>
             </div>
           </div>
-          <button onClick={() => signOut("/login?switch=1")} className="flex w-full items-center gap-3.5 border-t border-line bg-paper px-[18px] py-3.5 text-left text-sm hover:bg-sand">
+          <a href="/accounts" className="flex w-full items-center gap-3.5 border-t border-line bg-paper px-[18px] py-3.5 text-left text-sm text-ink no-underline hover:bg-sand">
             <span className="flex h-10 w-10 items-center justify-center rounded-full border-[1.5px] border-line-strong text-ink-soft">
               <AddPerson size={19} />
             </span>
-            Sign in with a different account
-          </button>
+            Switch account
+            <span className="ml-auto text-[12.5px] text-muted">{others ? `${others} other${others > 1 ? "s" : ""} signed in` : "Add another account"}</span>
+          </a>
         </div>
       )}
 

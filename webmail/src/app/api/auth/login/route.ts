@@ -1,5 +1,6 @@
 import { z } from "zod";
-import { getSession } from "@/lib/session";
+import { MAX_ACCOUNTS, enterAccount, getSession } from "@/lib/session";
+import { hasMailcow, mailcow } from "@/lib/mailcow";
 import { verifyLogin } from "@/lib/imap";
 import { fail, json } from "@/lib/http";
 import { hasDb, q } from "@/lib/db";
@@ -48,9 +49,13 @@ export async function POST(req: Request) {
   }
   tries.delete(email);
 
-  const session = await getSession(!!remember);
-  session.email = email;
-  session.password = password;
+  // Adding an account keeps the others signed in (Pick an account, MTD-116).
+  const before = await getSession();
+  const session = await getSession(!!remember || !!before.remember);
+  session.remember = !!remember || !!before.remember;
+  // The mailbox's display name, for Pick an account.
+  const name = hasMailcow() ? ((await mailcow.mailbox(email).catch(() => null))?.name || undefined) : undefined;
+  if (!enterAccount(session, email, password, name)) return fail(`This browser keeps up to ${MAX_ACCOUNTS} accounts. Forget one in Pick an account first.`, 409);
   await session.save();
   // A personal account's first-week sending limit ends after 7 days (checked at sign-in).
   if (hasDb()) {

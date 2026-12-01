@@ -4,7 +4,7 @@ import { hasDb, q } from "@/lib/db";
 import { hasMailcow, mailcow } from "@/lib/mailcow";
 import { audit, forgetOrgs, orgById, orgOf } from "@/lib/org";
 import { verifyValue } from "@/lib/domainrules";
-import { getSession } from "@/lib/session";
+import { getSession, enterAccount } from "@/lib/session";
 import { createOrganization, currentClaim, dnsStatus, domainProblem, grantFor, normDomain, startClaim, verifyClaim } from "@/lib/connect";
 
 export const dynamic = "force-dynamic";
@@ -99,9 +99,13 @@ export const POST = authed(async (user, req: Request) => {
   await audit(org.id, me, "Users and roles", `Created mailbox ${address}; it is the Org Owner as the person who verified the domain`);
   forgetOrgs();
   // Switch this browser to the new mailbox, so the Admin Console opens on the new organization.
-  const session = await getSession(true);
-  session.email = address;
-  session.password = b.password;
+  const session = await getSession();
+  if (!enterAccount(session, address, b.password)) {
+    // The browser already holds five accounts: the new mailbox replaces the one in use.
+    const cur = session.email;
+    session.accounts = (session.accounts ?? []).filter((a) => a.email !== cur);
+    enterAccount(session, address, b.password);
+  }
   await session.save();
   return json({ ok: true, address, next: "/admin" });
 });

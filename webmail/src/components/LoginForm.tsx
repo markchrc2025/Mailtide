@@ -2,8 +2,8 @@
 import { useState } from "react";
 import { api } from "@/lib/client";
 
-export default function LoginForm({ expired, hint }: { expired: boolean; hint: string }) {
-  const [email, setEmail] = useState("");
+export default function LoginForm({ expired, hint, email: known, picker, adding }: { expired: boolean; hint: string; email?: string; picker?: boolean; adding?: boolean }) {
+  const [email, setEmail] = useState(known ?? "");
   const [password, setPassword] = useState("");
   const [remember, setRemember] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -29,15 +29,20 @@ export default function LoginForm({ expired, hint }: { expired: boolean; hint: s
       className="flex w-full max-w-[400px] flex-col gap-[18px] rounded-[18px] border border-line bg-white p-8 shadow-[0_18px_40px_-24px_rgba(42,36,32,.35)]"
     >
       <div className="flex flex-col gap-1.5">
-        <h2 className="font-head m-0 text-2xl font-semibold tracking-tight">Sign in</h2>
-        <span className="text-sm text-muted">Use your MailTide email address.</span>
+        {known && (
+          <a href="/accounts" className="flex w-fit items-center gap-1.5 text-[14px] text-ink no-underline hover:underline">
+            <span aria-hidden>←</span> {known}
+          </a>
+        )}
+        <h2 className="font-head m-0 text-2xl font-semibold tracking-tight">{known ? "Enter password" : adding ? "Add another account" : "Sign in"}</h2>
+        {!known && <span className="text-sm text-muted">{adding ? "You stay signed in to your other accounts." : "Use your MailTide email address."}</span>}
       </div>
       {error && (
         <div role="alert" className="rounded-[10px] border border-orange-line bg-orange-soft px-3 py-2.5 text-[13px] text-orange-text">
           {error}
         </div>
       )}
-      <label className="flex flex-col gap-1.5">
+      <label className={known ? "hidden" : "flex flex-col gap-1.5"}>
         <span className="text-[13px] font-semibold">Email</span>
         <input
           className={input}
@@ -64,6 +69,11 @@ export default function LoginForm({ expired, hint }: { expired: boolean; hint: s
       >
         {busy ? "Signing in..." : "Sign in"}
       </button>
+      {picker && (
+        <a href="/accounts" className="text-center text-[13px] text-orange-text">
+          Pick another account
+        </a>
+      )}
       <span className="text-center text-xs leading-normal text-muted">
         Forgot your password? Ask your MailTide admin to reset it.
       </span>

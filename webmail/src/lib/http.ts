@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { getSession, requireUser } from "./session";
+import { getSession, requireUser, signOutCurrent } from "./session";
 
 export function json(data: unknown, status = 200) {
   return NextResponse.json(data, { status, headers: { "Cache-Control": "no-store" } });
@@ -26,7 +26,9 @@ export function authed<A extends unknown[]>(fn: (user: User, ...args: A) => Prom
         if (err.mailbox && err.mailbox !== user.email.toLowerCase()) return fail("That shared mailbox could not be opened. Ask an admin to check it.", 502);
         // Their own password is refused: end the session, so this browser stops trying it.
         try {
-          (await getSession()).destroy();
+          const s = await getSession();
+          signOutCurrent(s);
+          await s.save();
         } catch {
           /* the cookie cannot be changed here; the 401 still sends them to sign in */
         }

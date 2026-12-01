@@ -1,5 +1,5 @@
 import { redirect } from "next/navigation";
-import { pendingPassword, requireUser } from "@/lib/session";
+import { getSession, knownAccounts, pendingPassword, requireUser } from "@/lib/session";
 import { config } from "@/lib/config";
 import { signupOpen } from "@/lib/personal";
 import LoginForm from "@/components/LoginForm";
@@ -13,10 +13,14 @@ const FEATURES = [
   ["Hosted locally", "Your data on Sentire servers"],
 ];
 
-export default async function LoginPage({ searchParams }: { searchParams: Promise<{ expired?: string; confirm?: string }> }) {
-  if (await requireUser()) redirect("/mail");
-  if (await pendingPassword()) redirect("/password");
-  const { expired, confirm } = await searchParams;
+export default async function LoginPage({ searchParams }: { searchParams: Promise<{ expired?: string; confirm?: string; add?: string; email?: string }> }) {
+  const { expired, confirm, add, email } = await searchParams;
+  // Adding an account (Pick an account, MTD-116) shows this page while another account is signed in.
+  if (!add && (await requireUser())) redirect("/mail");
+  if (!add && (await pendingPassword())) redirect("/password");
+  const known = knownAccounts(await getSession());
+  // A browser that knows accounts opens on Pick an account, like Microsoft's sign-in.
+  if (!add && !confirm && known.length) redirect("/accounts");
   const note =
     confirm === "ok" ? "Recovery email confirmed. Your mailbox can send now." : confirm === "used" ? "This link was already used." : confirm ? "That link is not valid. Sign in and ask for a new one." : "";
   return (
@@ -49,7 +53,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
           <Brand tagline="Sentire's native mail" />
         </div>
         {note && <div className="w-full max-w-[400px] rounded-[10px] border border-line bg-white px-3.5 py-2.5 text-[13px] text-ink-soft">{note}</div>}
-        <LoginForm expired={expired === "1"} hint={config.domainHint} />
+        <LoginForm expired={expired === "1"} hint={config.domainHint} email={email && known.some((a) => a.email.toLowerCase() === email.toLowerCase()) ? email : undefined} picker={known.length > 0} adding={!!add && known.some((a) => a.signedIn)} />
         {signupOpen() && (
           <a href="/signup" className="text-[13.5px]">
             No mailbox yet? Create a free one
