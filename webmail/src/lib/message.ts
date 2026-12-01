@@ -45,7 +45,8 @@ export async function parseOne(c: ImapFlow, folder: string, uid: number, markSee
     inReplyTo: (p.inReplyTo as string | undefined) || null,
     references: Array.isArray(p.references) ? p.references : p.references ? [p.references] : [],
     flagged: m.flags?.has("\\Flagged") ?? false,
-    importance: importanceOf(String(p.headers.get("importance") ?? ""), String(p.headers.get("x-priority") ?? "")),
+    // mailparser folds Importance, X-Priority and X-MSMail-Priority into one "priority" header.
+    importance: importanceOf(String(p.headers.get("priority") ?? p.headers.get("importance") ?? ""), String(p.headers.get("x-priority") ?? "")),
     plainDraft: p.headers.has("x-mailtide-plain"),
     unread: unseen && !markSeen,
     html: cleanHtml(html),

@@ -159,3 +159,18 @@ test("importance is read from the Importance and X-Priority headers", async () =
   assert.equal(importanceOf("", "3"), "normal");
   assert.equal(importanceOf("", ""), "normal");
 });
+
+test("mailparser's folded priority header reads as importance", async () => {
+  const { importanceOf } = await import("../src/lib/compose.ts");
+  const MailComposer = (await import("nodemailer/lib/mail-composer/index.js")).default;
+  const { simpleParser } = await import("mailparser");
+  for (const [headers, want] of [
+    [{ Importance: "high", "X-Priority": "1 (Highest)" }, "high"],
+    [{ Importance: "low", "X-Priority": "5 (Lowest)" }, "low"],
+    [{}, "normal"],
+  ] as const) {
+    const raw = await new MailComposer({ from: "a@b.c", to: "d@e.f", subject: "x", text: "t", headers }).compile().build();
+    const p = await simpleParser(raw);
+    assert.equal(importanceOf(String(p.headers.get("priority") ?? p.headers.get("importance") ?? ""), String(p.headers.get("x-priority") ?? "")), want);
+  }
+});

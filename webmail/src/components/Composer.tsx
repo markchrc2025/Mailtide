@@ -105,6 +105,38 @@ function outgoingHtml(root: HTMLElement): string {
   return copy.innerHTML;
 }
 
+/**
+ * A plain text body line by line, one line per block, the same way linesToHtml builds it, so a plain
+ * text draft opens again with the same empty lines (innerText adds extra ones between blocks).
+ */
+function plainText(root: HTMLElement): string {
+  const lines: string[] = [];
+  const walk = (el: Element) => {
+    let inline = "";
+    const flush = () => {
+      if (inline) lines.push(inline);
+      inline = "";
+    };
+    for (const n of Array.from(el.childNodes)) {
+      if (n.nodeType === 3) inline += n.textContent ?? "";
+      else if (n.nodeType === 1) {
+        const e = n as Element;
+        if (e.tagName === "BR") {
+          if (inline) flush();
+          else if (el.childNodes.length > 1) lines.push("");
+        } else if (/^(DIV|P|LI|BLOCKQUOTE|UL|OL|PRE|H\d)$/.test(e.tagName)) {
+          flush();
+          if (e.innerHTML.toLowerCase() === "<br>" || !e.textContent) lines.push("");
+          else walk(e);
+        } else inline += e.textContent ?? "";
+      }
+    }
+    flush();
+  };
+  walk(root);
+  return lines.join("\n");
+}
+
 const NO_RECIPIENT = "Add at least one recipient.";
 const BAD_ADDRESS = "One of the addresses is not complete. Check the ones marked in red.";
 const BLANK = "<div><br></div>";
@@ -313,7 +345,7 @@ export default function Composer({
           cc: mode === "send" ? l.cc : l.cc.filter(isEmail),
           bcc: mode === "send" ? l.bcc : l.bcc.filter(isEmail),
           subject,
-          text: root?.innerText ?? "",
+          text: root ? (plain ? plainText(root) : root.innerText) : "",
           html: plain || mode === "discard" ? undefined : root ? outgoingHtml(root) : html,
           importance,
           inReplyTo: initial.inReplyTo,
