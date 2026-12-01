@@ -1,5 +1,6 @@
 "use client";
 import Link from "next/link";
+import { Dropdown } from "./Ribbon";
 import { useCallback, useEffect, useState } from "react";
 import { api } from "@/lib/client";
 import { askConfirm } from "./Dialogs";
@@ -146,7 +147,7 @@ export default function AdminApp({ section, build }: { section: Section; build: 
     setToast(t);
     window.setTimeout(() => setToast(""), 4000);
   };
-  const ov = useLoad<{ org: string; plan: string | null; complimentaryUntil: string | null; role: string; connected: boolean; db: boolean; domains: { name: string; ok: boolean; mailboxes: number }[]; mailboxes: number; storage: number; shared: number; activity: { at: string; actor: string; area: string; action: string }[] }>(
+  const ov = useLoad<{ org: string; status: string; plan: string | null; complimentaryUntil: string | null; role: string; connected: boolean; db: boolean; domains: { name: string; ok: boolean; mailboxes: number }[]; mailboxes: number; storage: number; shared: number; activity: { at: string; actor: string; area: string; action: string }[] }>(
     "/api/admin/overview",
   );
 
@@ -179,12 +180,12 @@ export default function AdminApp({ section, build }: { section: Section; build: 
         </nav>
         <main className="flex min-w-0 flex-[999_1_560px] flex-col gap-[18px] px-6 pb-8 pt-[22px]">
           {section === "home" && <HomePage ov={ov} />}
-          {section === "users" && <UsersPage flash={flash} />}
+          {section === "users" && <UsersPage flash={flash} role={ov.data?.role} />}
           {section === "mailboxes" && <MailboxesPage flash={flash} />}
           {section === "shared" && <SharedPage flash={flash} />}
           {section === "domains" && <DomainsPage flash={flash} />}
           {section === "audit" && <AuditPage />}
-          {section === "billing" && <BillingPage ov={ov.data} />}
+          {section === "billing" && <BillingPage ov={ov.data} reload={ov.load} flash={flash} />}
         </main>
       </div>
       {toast && (
@@ -196,7 +197,7 @@ export default function AdminApp({ section, build }: { section: Section; build: 
   );
 }
 
-type Ov = ReturnType<typeof useLoad<{ org: string; plan: string | null; complimentaryUntil: string | null; role: string; connected: boolean; db: boolean; domains: { name: string; ok: boolean; mailboxes: number }[]; mailboxes: number; storage: number; shared: number; activity: { at: string; actor: string; area: string; action: string }[] }>>;
+type Ov = ReturnType<typeof useLoad<{ org: string; status: string; plan: string | null; complimentaryUntil: string | null; role: string; connected: boolean; db: boolean; domains: { name: string; ok: boolean; mailboxes: number }[]; mailboxes: number; storage: number; shared: number; activity: { at: string; actor: string; area: string; action: string }[] }>>;
 
 function HomePage({ ov }: { ov: Ov }) {
   const d = ov.data;
@@ -223,6 +224,11 @@ function HomePage({ ov }: { ov: Ov }) {
         }
       />
       {ov.error && <Problem text={ov.error} retry={ov.load} />}
+      {d?.status === "closing" && (
+        <div role="status" className="rounded-[10px] border border-orange-line bg-orange-soft px-3.5 py-3 text-[13.5px] text-orange-text">
+          <b>This organization is closing.</b> Sending is stopped. Members can still sign in and export their mail until the domains are released, 30 days after closing. An Org Owner can reopen it from Plan and billing.
+        </div>
+      )}
       {d && !d.connected && <Problem text="The admin console is not connected to mailcow yet." />}
       {d && !d.db && <Problem text="The admin database is not connected yet." />}
       {d && (
@@ -299,7 +305,55 @@ function HomePage({ ov }: { ov: Ov }) {
 type Member = { email: string; name: string; role: string; active: boolean; owner: boolean };
 type Invite = { email: string; mailbox: string | null; role: string; invited_by: string; created_at: string; expires_at: string };
 
-function UsersPage({ flash }: { flash: (t: string) => void }) {
+function TransferOwner({ members, onClose, onDone }: { members: Member[]; onClose: () => void; onDone: () => void }) {
+  const [to, setTo] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  async function go() {
+    setBusy(true);
+    setError("");
+    try {
+      await api("/api/admin/owner", { method: "POST", body: JSON.stringify({ to }) });
+      onDone();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <Modal
+      title="Transfer ownership"
+      onClose={onClose}
+      footer={
+        <>
+          <button onClick={onClose} className={btn}>
+            Cancel
+          </button>
+          <button onClick={go} disabled={busy || !to} className={btnP}>
+            {busy ? "Transferring..." : "Transfer ownership"}
+          </button>
+        </>
+      }
+    >
+      {error && <div className="rounded-lg bg-orange-soft px-3 py-2 text-[13px] text-orange-text">{error}</div>}
+      <p className="m-0 text-sm text-ink-soft">The person you pick becomes Org Owner. You become Org Admin. Only an Org Owner can change Org Owners afterwards.</p>
+      <label className={lab}>
+        New Org Owner
+        <Dropdown
+          label="New Org Owner"
+          placeholder="Choose a member"
+          value={to || null}
+          onChange={setTo}
+          options={members.filter((m) => !m.owner && m.active).map((m) => ({ value: m.email, label: `${m.name || m.email} (${m.email})` }))}
+        />
+      </label>
+    </Modal>
+  );
+}
+
+function UsersPage({ flash, role }: { flash: (t: string) => void; role?: string }) {
+  const [transfer, setTransfer] = useState(false);
   const { data, error, load } = useLoad<{ members: Member[]; invites: Invite[] }>("/api/admin/members");
   const doms = useLoad<{ domains: string[] }>("/api/admin/mailboxes");
   const [tab, setTab] = useState<"Members" | "Invitations" | "Roles">("Members");
@@ -335,12 +389,28 @@ function UsersPage({ flash }: { flash: (t: string) => void }) {
         actions={
           <>
             <input aria-label="Search people" placeholder="Search people" value={q} onChange={(e) => setQ(e.target.value)} className={`${inp} w-[240px]`} />
+            {role === "Org Owner" && (
+              <button onClick={() => setTransfer(true)} className={btn}>
+                Transfer ownership
+              </button>
+            )}
             <button onClick={() => setInvite(true)} className={btnP}>
               <AddPerson size={16} /> Invite a member
             </button>
           </>
         }
       />
+      {transfer && (
+        <TransferOwner
+          members={data?.members || []}
+          onClose={() => setTransfer(false)}
+          onDone={() => {
+            setTransfer(false);
+            flash("Ownership transferred. You are now Org Admin.");
+            load();
+          }}
+        />
+      )}
       <div role="tablist" className="flex gap-1 border-b border-line">
         {(["Members", "Invitations", "Roles"] as const).map((t) => (
           <button key={t} role="tab" aria-selected={tab === t} onClick={() => setTab(t)} className={`px-3 py-2.5 text-sm ${tab === t ? "font-semibold shadow-[inset_0_-2px_0_#E8693A]" : "text-muted"}`}>
@@ -1382,23 +1452,92 @@ function AuditPage() {
   );
 }
 
-function BillingPage({ ov }: { ov: { mailboxes: number; storage: number; domains: unknown[] } | null }) {
+function CloseOrg({ org, onClose, onDone }: { org: string; onClose: () => void; onDone: () => void }) {
+  const [typed, setTyped] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  async function go() {
+    setBusy(true);
+    setError("");
+    try {
+      await api("/api/admin/close", { method: "POST", body: JSON.stringify({ confirm: typed }) });
+      onDone();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <Modal
+      title="Close the organization"
+      onClose={onClose}
+      footer={
+        <>
+          <button onClick={onClose} className={btn}>
+            Cancel
+          </button>
+          <button onClick={go} disabled={busy || typed.trim() !== org} className="inline-flex h-9 items-center rounded-lg bg-[#B3261E] px-3.5 text-[13.5px] font-semibold text-white disabled:opacity-50">
+            {busy ? "Closing..." : "Close organization"}
+          </button>
+        </>
+      }
+    >
+      {error && <div className="rounded-lg bg-orange-soft px-3 py-2 text-[13px] text-orange-text">{error}</div>}
+      <ul className="m-0 pl-5 text-sm leading-7 text-ink-soft">
+        <li>Sending stops for every mailbox at once.</li>
+        <li>For 30 days members can still sign in and export their mail. You can reopen the organization during that time.</li>
+        <li>After 30 days the domains are released: mail to them no longer arrives in MailTide, and they can be connected again.</li>
+      </ul>
+      <label className={lab}>
+        Type {org} to confirm
+        <input value={typed} onChange={(e) => setTyped(e.target.value)} className={inp} />
+      </label>
+    </Modal>
+  );
+}
+
+function BillingPage({
+  ov,
+  reload,
+  flash,
+}: {
+  ov: { org: string; status: string; role: string; plan: string | null; complimentaryUntil: string | null; mailboxes: number; storage: number; domains: unknown[] } | null;
+  reload: () => void;
+  flash: (t: string) => void;
+}) {
+  const [closing, setClosing] = useState(false);
   const row = (l: string, v: React.ReactNode) => (
     <div className="flex justify-between gap-2.5 border-b border-line-faint py-2 text-[13.5px] last:border-b-0">
       <span>{l}</span>
       <span className="text-muted">{v}</span>
     </div>
   );
+  async function reopen() {
+    try {
+      await api("/api/admin/close", { method: "DELETE" });
+      flash("Organization reopened. Sending is on again.");
+      reload();
+    } catch (e) {
+      flash((e as Error).message);
+    }
+  }
   return (
     <>
       <Header title="Plan and billing" sub="A summary. Plans, payment methods and invoices will be managed in Sentire Cloud." />
       <div className="grid gap-4" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(340px, 1fr))" }}>
         <CardBox title="Current plan" icon={<Card size={18} />}>
           <div className="flex items-center gap-2.5">
-            <b className="flex-1 font-head text-[22px] font-semibold">Complimentary</b>
-            <Chip>No paywall</Chip>
+            <b className="flex-1 font-head text-[22px] font-semibold">{ov?.plan || "No plan yet"}</b>
+            {ov?.complimentaryUntil ? <Chip tone="blue">Complimentary</Chip> : ov?.plan ? <Chip>{ov.plan === "Internal" ? "Sentire" : "Paid"}</Chip> : <Chip tone="warn">Choose a plan</Chip>}
           </div>
-          <p className="m-0 text-[13.5px] text-muted">Granted by Sentire. No end date.</p>
+          <p className="m-0 text-[13.5px] text-muted">
+            {ov?.complimentaryUntil
+              ? `Given by Sentire until ${new Date(ov.complimentaryUntil).toLocaleDateString("en-PH", { day: "numeric", month: "short", year: "numeric" })}. Sentire tells you 14 days before it ends.`
+              : ov?.plan === "Internal"
+                ? "Sentire's own organization."
+                : "Payment opens with Sentire Cloud billing."}
+          </p>
         </CardBox>
         <CardBox title="Usage" icon={<Mail size={18} />}>
           {row("Mailboxes", ov?.mailboxes ?? "...")}
@@ -1436,6 +1575,36 @@ function BillingPage({ ov }: { ov: { mailboxes: number; storage: number; domains
       <CardBox title="Invoices" icon={<Log size={18} />}>
         <p className="m-0 text-sm text-muted">No invoices. Complimentary plans are not billed. Paid organizations will see their invoices here, in BIR format.</p>
       </CardBox>
+      {ov?.role === "Org Owner" && ov.plan !== "Internal" && (
+        <CardBox title={ov.status === "closing" ? "This organization is closing" : "Close the organization"} icon={<Shield size={18} />}>
+          {ov.status === "closing" ? (
+            <>
+              <p className="m-0 text-sm text-ink-soft">Sending is stopped. The domains are released 30 days after closing. You can reopen it until then.</p>
+              <button onClick={reopen} className={`${btn} w-fit`}>
+                Reopen the organization
+              </button>
+            </>
+          ) : (
+            <>
+              <p className="m-0 text-sm text-ink-soft">Stops sending at once, keeps mail available for 30 days for export, then releases the domains.</p>
+              <button onClick={() => setClosing(true)} className={`${btn} w-fit text-[#B3261E]`}>
+                Close organization
+              </button>
+            </>
+          )}
+        </CardBox>
+      )}
+      {closing && ov && (
+        <CloseOrg
+          org={ov.org}
+          onClose={() => setClosing(false)}
+          onDone={() => {
+            setClosing(false);
+            flash("The organization is closing. Sending is stopped.");
+            reload();
+          }}
+        />
+      )}
     </>
   );
 }

@@ -1,8 +1,9 @@
 "use client";
 import { useEffect, useState } from "react";
 import { api } from "@/lib/client";
+import { Dropdown } from "./Ribbon";
 
-type Org = { id: string; name: string; status: string; plan: string | null; complimentary_until: string | null; domains: { domain: string; state: string }[]; owners: string[] };
+type Org = { id: string; name: string; status: string; release_after: string | null; plan: string | null; complimentary_until: string | null; domains: { domain: string; state: string }[]; owners: string[] };
 type Grant = { id: number; email: string; plan: string; until: string; reason: string; granted_by: string; created_at: string; revoked_at: string | null; used_org: string | null; org_name: string | null };
 type Account = { email: string; name: string; recovery_email: string; confirmed_at: string | null; status: string; limit_stage: string; created_at: string };
 
@@ -24,6 +25,8 @@ export default function PlatformApp({ owner }: { owner: boolean }) {
   const [form, setForm] = useState({ target: "", plan: "Mail Business", until: "", reason: "" });
   const [busy, setBusy] = useState(false);
   const [why, setWhy] = useState("");
+  const [dispute, setDispute] = useState({ domain: "", org: "" });
+  const [disputeRecord, setDisputeRecord] = useState("");
 
   async function load() {
     const [o, g, a] = await Promise.all([
@@ -54,6 +57,26 @@ export default function PlatformApp({ owner }: { owner: boolean }) {
       setBusy(false);
     }
   }
+  async function disputeStep(action: "start" | "check") {
+    setBusy(true);
+    setMsg("");
+    try {
+      const r = await api<{ record?: { value: string }; moved?: boolean }>("/api/platform/disputes", { method: "POST", body: JSON.stringify({ ...dispute, action }) });
+      if (action === "start") {
+        setDisputeRecord(r.record?.value || "");
+        setMsg("Send this TXT record to the organization that claims the domain. They add it at their DNS provider; then click Check.");
+      } else if (r.moved) {
+        setMsg(`${dispute.domain} moved. Both organizations' audit logs record it.`);
+        setDisputeRecord("");
+        await load();
+      } else setMsg("The TXT record is not found yet.");
+    } catch (e) {
+      setMsg((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function grant() {
     const isOrg = orgs.some((o) => o.id === form.target);
     const ok = await call(
@@ -90,6 +113,36 @@ export default function PlatformApp({ owner }: { owner: boolean }) {
       {msg && <div className="rounded-lg bg-sand px-3 py-2 text-[13.5px]">{msg}</div>}
 
       {tab === "Organizations" && (
+        <>
+        <section className="flex flex-col gap-3 rounded-xl border border-line bg-white p-4">
+          <b className="font-head text-base font-semibold">Domain dispute</b>
+          <p className="m-0 text-[13px] text-muted">
+            When an organization says a domain held by another organization is theirs: give them a fresh TXT record. The one that proves control now gets the domain; its mailboxes move with it. Both audit logs record it.
+          </p>
+          <div className="flex flex-wrap items-end gap-2.5">
+            <label className="flex min-w-[220px] flex-col gap-1 text-xs text-muted">
+              Domain
+              <input className={inp} value={dispute.domain} onChange={(e) => setDispute({ ...dispute, domain: e.target.value })} />
+            </label>
+            <label className="flex min-w-[260px] flex-col gap-1 text-xs text-muted">
+              Organization that claims it
+              <Dropdown label="Organization that claims it" placeholder="Choose" value={dispute.org || null} onChange={(v) => setDispute({ ...dispute, org: v })} options={orgs.map((o) => ({ value: o.id, label: o.name }))} />
+            </label>
+            <button className={btn} disabled={busy || !dispute.domain || !dispute.org} onClick={() => disputeStep("start")}>
+              Open dispute
+            </button>
+            {disputeRecord && (
+              <button className={btnP} disabled={busy} onClick={() => disputeStep("check")}>
+                Check
+              </button>
+            )}
+          </div>
+          {disputeRecord && (
+            <div className="text-[13.5px]">
+              TXT record at <code>@</code>: <code className="break-all">{disputeRecord}</code>
+            </div>
+          )}
+        </section>
         <div className="overflow-x-auto rounded-xl border border-line bg-white">
           <table className="w-full border-collapse">
             <thead>
@@ -106,6 +159,7 @@ export default function PlatformApp({ owner }: { owner: boolean }) {
                   <td className={td}>
                     <b>{o.name}</b>
                     <div className="text-xs text-muted">{o.id}</div>
+                    {o.status === "closing" && chip(`Closing, released ${day(o.release_after)}`, "bg-orange-soft text-orange-text")}
                   </td>
                   <td className={td}>
                     <div className="flex flex-wrap gap-1.5">
@@ -125,6 +179,7 @@ export default function PlatformApp({ owner }: { owner: boolean }) {
             </tbody>
           </table>
         </div>
+        </>
       )}
 
       {tab === "Complimentary plans" && (
@@ -147,10 +202,7 @@ export default function PlatformApp({ owner }: { owner: boolean }) {
                 </label>
                 <label className="flex flex-col gap-1 text-xs text-muted">
                   Plan
-                  <select className={inp} value={form.plan} onChange={(e) => setForm({ ...form, plan: e.target.value })}>
-                    <option>Mail Starter</option>
-                    <option>Mail Business</option>
-                  </select>
+                  <Dropdown label="Plan" value={form.plan} onChange={(v) => setForm({ ...form, plan: v })} options={[{ value: "Mail Starter", label: "Mail Starter" }, { value: "Mail Business", label: "Mail Business" }]} />
                 </label>
                 <label className="flex flex-col gap-1 text-xs text-muted">
                   Until

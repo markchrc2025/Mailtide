@@ -101,7 +101,10 @@ export async function verifyClaim(c: Claim): Promise<"verified" | "waiting" | "t
 /** Puts a proved domain on the mail server (not taking mail yet) and records it for the organization. */
 export async function attachDomain(domain: string, orgId: string, orgName: string, actor: string) {
   await q(
-    "insert into org_domains (domain, org_id, state, verified_at, created_by) values ($1, $2, 'verified', now(), $3)",
+    `insert into org_domains (domain, org_id, state, verified_at, created_by) values ($1, $2, 'verified', now(), $3)
+     on conflict (domain) do update set org_id = excluded.org_id, state = 'verified', verified_at = now(), live_at = null,
+       released_at = null, created_by = excluded.created_by, created_at = now()
+     where org_domains.released_at is not null`,
     [domain, orgId, actor],
   );
   try {

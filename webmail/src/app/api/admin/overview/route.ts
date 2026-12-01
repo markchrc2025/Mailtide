@@ -27,7 +27,7 @@ export const GET = adminRoute(async ({ org, role }) => {
     }
     const shared = hasDb() ? Number((await q<{ n: string }>("select count(*) n from shared_mailboxes where org = $1", [org.id]))[0]?.n || 0) : 0;
     const activity = hasDb() ? await q("select at, actor, area, action from audit where org = $1 order by at desc limit 5", [org.id]) : [];
-    return json({ org: org.name, plan: org.plan, complimentaryUntil: org.complimentaryUntil, role, connected, db: hasDb(), domains, mailboxes, storage, shared, activity });
+    return json({ org: org.name, status: org.status, plan: org.plan, complimentaryUntil: org.complimentaryUntil, role, connected, db: hasDb(), domains, mailboxes, storage, shared, activity });
   } catch (e) {
     return adminFail(e);
   }

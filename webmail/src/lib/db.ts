@@ -106,7 +106,9 @@ create table if not exists domain_claims (
   completed_at timestamptz,
   primary key (domain, claimant)
 );
-create unique index if not exists domain_claims_one_winner on domain_claims (domain) where verified_at is not null;
+-- One proved claim per domain while it is being set up (a finished claim no longer blocks a dispute).
+drop index if exists domain_claims_one_winner;
+create unique index if not exists domain_claims_one_open_winner on domain_claims (domain) where verified_at is not null and completed_at is null;
 create table if not exists complimentary_grants (
   id bigserial primary key,
   email text not null,
@@ -143,6 +145,8 @@ create table if not exists org_domains (
   created_at timestamptz not null default now()
 );
 create index if not exists org_domains_org on org_domains (org_id);
+alter table organizations add column if not exists closing_at timestamptz;
+alter table organizations add column if not exists release_after timestamptz;
 create table if not exists platform_staff (
   email text primary key,
   role text not null,
