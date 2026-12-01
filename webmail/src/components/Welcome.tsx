@@ -19,7 +19,7 @@ export default function Welcome() {
     api<Info>(`/api/welcome?t=${encodeURIComponent(t)}`).then(setInfo, (e) => setError((e as Error).message));
   }, []);
   async function accept() {
-    if (info?.mailbox && pw.length < 10) return setError("Choose a password of at least 10 characters.");
+    if (info?.mailbox && pw.length < 12) return setError("Choose a password of at least 12 characters.");
     if (info?.mailbox && pw !== pw2) return setError("The two passwords don't match.");
     setBusy(true);
     setError("");

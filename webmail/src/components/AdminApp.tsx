@@ -736,7 +736,7 @@ function NewMailbox({ domains, onClose, onDone }: { domains: string[]; onClose: 
       <label className={lab}>
         Password
         <input type="password" autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} className={inp} />
-        <span className="text-[12.5px] font-normal text-muted">At least 10 characters. To let the person choose it, use Invite a member instead.</span>
+        <span className="text-[12.5px] font-normal text-muted">At least 12 characters. It is temporary: the person chooses their own at first sign-in.</span>
       </label>
       <label className={lab}>
         Storage (GB)

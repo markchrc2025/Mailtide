@@ -14,8 +14,8 @@ export default function LoginForm({ expired, hint }: { expired: boolean; hint: s
     setBusy(true);
     setError("");
     try {
-      await api("/api/auth/login", { method: "POST", body: JSON.stringify({ email, password, remember }) });
-      window.location.href = "/mail";
+      const r = await api<{ mustChange?: boolean }>("/api/auth/login", { method: "POST", body: JSON.stringify({ email, password, remember }) });
+      window.location.href = r.mustChange ? "/password" : "/mail";
     } catch (err) {
       setError((err as Error).message);
       setBusy(false);

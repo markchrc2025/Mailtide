@@ -1,14 +1,15 @@
 "use client";
 import { useEffect, useState } from "react";
+import PasswordPanel from "./PasswordPanel";
 import type { SignatureData } from "@/lib/compose";
 import { Close, Contacts, Mail } from "./Icons";
 import { SignaturePanel } from "./SignatureSettings";
 
-export type SettingsPage = "signatures" | "layout" | "domains";
+export type SettingsPage = "signatures" | "layout" | "domains" | "password";
 type Toggle = { label: string; hint: string; on: boolean; set: (v: boolean) => void };
 
 const TREE: { key: string; label: string; icon: React.ReactNode; pages: { key: SettingsPage; label: string }[] }[] = [
-  { key: "account", label: "Account", icon: <Contacts size={17} />, pages: [{ key: "signatures", label: "Signatures" }, { key: "domains", label: "Your domains" }] },
+  { key: "account", label: "Account", icon: <Contacts size={17} />, pages: [{ key: "signatures", label: "Signatures" }, { key: "password", label: "Password" }, { key: "domains", label: "Your domains" }] },
   { key: "mail", label: "Mail", icon: <Mail size={17} />, pages: [{ key: "layout", label: "Layout" }] },
 ];
 
@@ -74,6 +75,7 @@ export default function SettingsModal({
           </div>
           <div className="scroll-thin min-h-0 flex-1 overflow-y-auto px-6 py-5">
             {page === "signatures" && <SignaturePanel email={email} onChanged={onSignatures} />}
+            {page === "password" && <PasswordPanel />}
             {page === "domains" && (
               <div className="flex max-w-[640px] flex-col gap-3">
                 <p className="m-0 text-sm leading-relaxed text-ink-soft">

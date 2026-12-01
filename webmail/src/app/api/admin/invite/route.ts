@@ -34,7 +34,7 @@ export const POST = adminRoute(async ({ user, org, role }, req: Request) => {
     if (b.mailbox) {
       mailbox = `${b.mailbox.local.toLowerCase()}@${b.mailbox.domain}`;
       // A random password nobody knows; the invited person sets their own from the link.
-      await mailcow.addMailbox({ local_part: b.mailbox.local.toLowerCase(), domain: b.mailbox.domain, name: b.name || b.mailbox.local, password: strongPassword(), quotaMb: 5120 });
+      await mailcow.addMailbox({ local_part: b.mailbox.local.toLowerCase(), domain: b.mailbox.domain, name: b.name || b.mailbox.local, password: strongPassword(), quotaMb: 5120, mustChange: true });
     }
     const transport = nodemailer.createTransport({
       host: config.smtpHost,

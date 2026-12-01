@@ -1,5 +1,5 @@
 import { redirect } from "next/navigation";
-import { requireUser } from "@/lib/session";
+import { pendingPassword, requireUser } from "@/lib/session";
 import { config } from "@/lib/config";
 import { signupOpen } from "@/lib/personal";
 import LoginForm from "@/components/LoginForm";
@@ -15,6 +15,7 @@ const FEATURES = [
 
 export default async function LoginPage({ searchParams }: { searchParams: Promise<{ expired?: string; confirm?: string }> }) {
   if (await requireUser()) redirect("/mail");
+  if (await pendingPassword()) redirect("/password");
   const { expired, confirm } = await searchParams;
   const note =
     confirm === "ok" ? "Recovery email confirmed. Your mailbox can send now." : confirm === "used" ? "This link was already used." : confirm ? "That link is not valid. Sign in and ask for a new one." : "";

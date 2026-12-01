@@ -22,16 +22,16 @@ export async function GET(req: Request) {
   return json({ org: org?.name || inv.org, email: inv.email, mailbox: inv.mailbox, role: inv.role, invitedBy: inv.invited_by });
 }
 
-const Body = z.object({ t: z.string().min(10), password: z.string().min(10).max(128).optional() });
+const Body = z.object({ t: z.string().min(10), password: z.string().min(12).max(128).optional() });
 
 export async function POST(req: Request) {
   const p = Body.safeParse(await req.json().catch(() => null));
-  if (!p.success) return fail("Choose a password of at least 10 characters.");
+  if (!p.success) return fail("Choose a password of at least 12 characters.");
   try {
     const inv = await find(p.data.t);
     if (!inv) return fail("This invitation has expired or was already used.", 404);
-    if (inv.mailbox && !p.data.password) return fail("Choose a password of at least 10 characters.");
-    if (inv.mailbox && p.data.password) await mailcow.editMailbox(inv.mailbox, { password: p.data.password, password2: p.data.password });
+    if (inv.mailbox && !p.data.password) return fail("Choose a password of at least 12 characters.");
+    if (inv.mailbox && p.data.password) await mailcow.setOwnPassword(inv.mailbox, p.data.password);
     await q("update invites set accepted_at = now() where token = $1", [inv.token]);
     if (inv.role !== "Member") {
       await q("insert into roles (org, member, role) values ($1, $2, $3) on conflict (org, member) do update set role = excluded.role", [inv.org, (inv.mailbox || inv.email).toLowerCase(), inv.role]);

@@ -4,6 +4,7 @@ import { verifyLogin } from "@/lib/imap";
 import { fail, json } from "@/lib/http";
 import { hasDb, q } from "@/lib/db";
 import { FREE_LIMIT, NEW_DAYS, setLimit } from "@/lib/personal";
+import { forgetMustChange, mustChangePassword } from "@/lib/mustchange";
 
 const Body = z.object({
   email: z.string().trim().toLowerCase().email().max(254),
@@ -65,5 +66,6 @@ export async function POST(req: Request) {
       console.error("[mailtide] limit", (e as Error).message);
     }
   }
-  return json({ ok: true, email });
+  forgetMustChange(email);
+  return json({ ok: true, email, mustChange: await mustChangePassword(email) });
 }

@@ -4,6 +4,7 @@ import { adminRoute, audit, roleOf } from "@/lib/org";
 import { mailcow } from "@/lib/mailcow";
 import { hasDb, q } from "@/lib/db";
 import { strongPassword } from "@/lib/secret";
+import { forgetMustChange } from "@/lib/mustchange";
 import { adminFail } from "@/lib/adminhttp";
 
 export const dynamic = "force-dynamic";
@@ -34,7 +35,7 @@ const Create = z.object({
   local: z.string().trim().regex(/^[a-z0-9._-]{1,64}$/i, "Use letters, numbers, dots, dashes or underscores in the address."),
   domain: z.string(),
   name: z.string().trim().max(120).default(""),
-  password: z.string().min(10, "The password needs at least 10 characters.").max(128),
+  password: z.string().min(12, "The password needs at least 12 characters.").max(128),
   quotaGb: z.number().min(1).max(50).default(5),
 });
 
@@ -44,7 +45,7 @@ export const POST = adminRoute(async ({ user, org }, req: Request) => {
   const b = p.data;
   if (!org.domains.includes(b.domain)) return fail("Pick one of your organization's domains.", 403);
   try {
-    await mailcow.addMailbox({ local_part: b.local.toLowerCase(), domain: b.domain, name: b.name || b.local, password: b.password, quotaMb: Math.round(b.quotaGb * 1024) });
+    await mailcow.addMailbox({ local_part: b.local.toLowerCase(), domain: b.domain, name: b.name || b.local, password: b.password, quotaMb: Math.round(b.quotaGb * 1024), mustChange: true });
     await audit(org.id, user.email, "Mailboxes", `Mailbox ${b.local.toLowerCase()}@${b.domain} created`);
     return json({ ok: true });
   } catch (e) {
@@ -58,7 +59,7 @@ const Edit = z.object({
   quotaGb: z.number().min(1).max(50).optional(),
   active: z.boolean().optional(),
   resetPassword: z.boolean().optional(),
-  password: z.string().min(10).max(128).optional(),
+  password: z.string().min(12).max(128).optional(),
 });
 
 export const PATCH = adminRoute(async ({ user, org }, req: Request) => {
@@ -76,6 +77,7 @@ export const PATCH = adminRoute(async ({ user, org }, req: Request) => {
     if (b.password) {
       attr.password = b.password;
       attr.password2 = b.password;
+      attr.force_pw_update = "1";
     } else if (b.resetPassword) {
       temp = strongPassword(14);
       attr.password = temp;
@@ -83,6 +85,7 @@ export const PATCH = adminRoute(async ({ user, org }, req: Request) => {
       attr.force_pw_update = "1";
     }
     await mailcow.editMailbox(b.email, attr);
+    forgetMustChange(b.email);
     const what = [b.name !== undefined && "name", b.quotaGb !== undefined && `storage ${b.quotaGb} GB`, b.active !== undefined && (b.active ? "reactivated" : "suspended"), (b.password || b.resetPassword) && "password reset"].filter(Boolean).join(", ");
     await audit(org.id, user.email, "Mailboxes", `Mailbox ${b.email} changed: ${what}`);
     return json({ ok: true, tempPassword: temp });

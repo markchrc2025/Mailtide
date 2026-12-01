@@ -60,8 +60,12 @@ export const mailcow = {
   mailboxes: async (domain: string) => list<McMailbox>(await call(`get/mailbox/all/${encodeURIComponent(domain)}`)),
   aliases: async () => list<McAlias>(await call("get/alias/all")),
   dkim: async (domain: string) => (await call<{ dkim_txt?: string; dkim_selector?: string }>(`get/dkim/${encodeURIComponent(domain)}`)) || {},
-  addMailbox: (m: { local_part: string; domain: string; name: string; password: string; quotaMb: number }) =>
-    call("add/mailbox", { local_part: m.local_part, domain: m.domain, name: m.name, password: m.password, password2: m.password, quota: String(m.quotaMb), active: "1", force_pw_update: "0" }),
+  /** mustChange: the password is temporary, so MailTide asks the person for their own at first sign-in. */
+  addMailbox: (m: { local_part: string; domain: string; name: string; password: string; quotaMb: number; mustChange?: boolean }) =>
+    call("add/mailbox", { local_part: m.local_part, domain: m.domain, name: m.name, password: m.password, password2: m.password, quota: String(m.quotaMb), active: "1", force_pw_update: m.mustChange ? "1" : "0" }),
+  mailbox: async (username: string) => (await call<McMailbox | Record<string, never>>(`get/mailbox/${encodeURIComponent(username)}`)) as McMailbox | null,
+  /** The person's own password: clears the "must change" mark. */
+  setOwnPassword: (username: string, password: string) => call("edit/mailbox", { items: [username], attr: { password, password2: password, force_pw_update: "0" } }),
   editMailbox: (username: string, attr: Record<string, unknown>) => call("edit/mailbox", { items: [username], attr }),
   deleteMailbox: (username: string) => call("delete/mailbox", [username]),
   /** Per-mailbox sending limit, for example 20 a day (frame s, m, h or d). */
