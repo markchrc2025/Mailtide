@@ -165,7 +165,9 @@ def cmd_copy(g, a):
             m.subscribe(f'"{f["target"]}"')
         n = 0
         sel = "$select=id,receivedDateTime,isRead,flag&$top=100"
-        for msg in g.pages(f"/users/{u['id']}/mailFolders/{f['id']}/messages?{sel}"):
+        # Oldest first, so the mail server numbers messages in date order (lists sorted by number show newest on top).
+        msgs = sorted(g.pages(f"/users/{u['id']}/mailFolders/{f['id']}/messages?{sel}"), key=lambda x: x.get("receivedDateTime") or "")
+        for msg in msgs:
             if msg["id"] in done:
                 skipped += 1
                 continue
