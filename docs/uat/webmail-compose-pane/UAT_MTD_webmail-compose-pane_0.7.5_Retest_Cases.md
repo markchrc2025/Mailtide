@@ -22,12 +22,12 @@ Workbook in the repo: `docs/uat/webmail-compose-pane/UAT_MTD_webmail-compose-pan
 - Role: Owner
 - Preconditions: Signed in as CRCanlubo@sentire.solutions
 - Test data: Quick reply text "UAT CP020 retest"
-- Side effects: Sends 1 quick reply; leaves 2 drafts in Drafts
+- Side effects: Sends 1 quick reply; leaves 1 draft in Drafts
 
 **Steps**
 
 1. Contacts: open "UAT CP007 Contact" and click its email action
-2. Close that tab (saved to Drafts). In an open conversation use the quick reply box at the bottom and Send
+2. Close that tab with nothing typed (an untouched email is not saved to Drafts). In an open conversation use the quick reply box at the bottom and Send
 3. Switch the browser to a phone width (375 x 812), reload /mail, tap New email
 4. Tap the first tab in the strip
 5. In the tab strip under the message list, tap the draft tab
