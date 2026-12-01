@@ -31,11 +31,13 @@ const HOUR_PX = 48;
 const startOfDay = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate());
 const addDays = (d: Date, n: number) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + n);
 const sameDay = (a: Date, b: Date) => a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
-const monday = (d: Date) => addDays(startOfDay(d), -((d.getDay() + 6) % 7));
 // First day of the week from Settings, Calendar, View (0 Sunday, 1 Monday).
 let WS: 0 | 1 = 0;
 const weekStart = (d: Date) => addDays(startOfDay(d), -((d.getDay() - WS + 7) % 7));
 const rotate = <T,>(a: T[]) => [...a.slice(WS), ...a.slice(0, WS)];
+// Work days and hours from Settings, Calendar, Work hours (0 Sunday to 6 Saturday).
+let WD: number[] = [1, 2, 3, 4, 5];
+let WORK_START = 8;
 const ymd = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 const hm = (d: Date) => `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
 const timeLabel = (d: Date) => d.toLocaleTimeString("en", { hour: "numeric", minute: "2-digit" });
@@ -50,8 +52,9 @@ const hourLabel = (h: number) => (h === 0 ? "12 AM" : h < 12 ? `${h} AM` : h ===
 function rangeFor(view: View, anchor: Date): { from: Date; days: Date[] } {
   if (view === "day") return { from: startOfDay(anchor), days: [startOfDay(anchor)] };
   if (view === "workweek") {
-    const m = monday(anchor);
-    return { from: m, days: [0, 1, 2, 3, 4].map((i) => addDays(m, i)) };
+    const s = weekStart(anchor);
+    const days = [0, 1, 2, 3, 4, 5, 6].map((i) => addDays(s, i)).filter((d) => WD.includes(d.getDay()));
+    return { from: days[0] ?? s, days: days.length ? days : [s] };
   }
   if (view === "week") {
     const s = weekStart(anchor);
@@ -99,6 +102,8 @@ function layoutDay(evs: Ev[], day: Date) {
 export default function CalendarApp({ build }: { build: string }) {
   const [prefs] = usePrefs();
   WS = prefs.weekStart;
+  WD = prefs.workDays;
+  WORK_START = Number(prefs.workStart.slice(0, 2)) || 8;
   const startView = (): View => (prefs.calendarView !== "auto" ? prefs.calendarView : [0, 6].includes(new Date().getDay()) ? "week" : "workweek");
   const [view, setView] = useState<View>(startView);
   // Settings arrive from the server after the first paint; open in the chosen view once they do.
@@ -122,7 +127,7 @@ export default function CalendarApp({ build }: { build: string }) {
   const [now, setNow] = useState(() => new Date());
   const gridRef = useRef<HTMLDivElement>(null);
 
-  const { from, days } = useMemo(() => rangeFor(view, anchor), [view, anchor, prefs.weekStart]);
+  const { from, days } = useMemo(() => rangeFor(view, anchor), [view, anchor, prefs.weekStart, prefs.workDays]);
   const to = useMemo(() => addDays(days[days.length - 1], 1), [days]);
 
   const load = useCallback(async () => {
@@ -154,7 +159,7 @@ export default function CalendarApp({ build }: { build: string }) {
   }, []);
 
   useEffect(() => {
-    if (gridRef.current && view !== "month") gridRef.current.scrollTop = 7 * HOUR_PX;
+    if (gridRef.current && view !== "month") gridRef.current.scrollTop = Math.max(0, WORK_START - 1) * HOUR_PX;
   }, [view]);
 
   function flash(t: string) {
@@ -584,7 +589,9 @@ function NewEvent({
   const [series, setSeries] = useState(false);
   const [repeat, setRepeat] = useState<"daily" | "weekly" | "monthly" | "yearly">("weekly");
   const [busy, setBusy] = useState(true);
-  const [reminder, setReminder] = useState<number | null>(15);
+  const [defaults] = usePrefs();
+  // Settings, Calendar, Events and invitations: the default reminder (-1 is none).
+  const [reminder, setReminder] = useState<number | null>(defaults.defaultReminder < 0 ? null : defaults.defaultReminder);
   const [category, setCategory] = useState("");
   const [isPrivate, setIsPrivate] = useState(false);
   const [calendar, setCalendar] = useState(calendars[0]?.href || "");

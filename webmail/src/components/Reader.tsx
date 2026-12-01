@@ -1,4 +1,5 @@
 "use client";
+import { usePrefs } from "@/lib/prefs";
 import { useEffect, useRef, useState } from "react";
 import {
   api,
@@ -117,6 +118,8 @@ export default function Reader({
 
   const moveTargets = folders.filter((f) => f.path !== m.folder);
   const msgs = thread.length ? thread : [m];
+  const [prefs] = usePrefs();
+  const shown = prefs.threadOrder === "oldest" ? [...msgs].reverse() : msgs;
   const mine = (x: FullMessage) => !!me && x.from.some((a) => a.address.toLowerCase() === me.toLowerCase());
   // Quick reply answers the newest message someone else sent, like Outlook.
   const replyBase = msgs.find((x) => !mine(x)) || msgs[0];
@@ -217,15 +220,15 @@ export default function Reader({
           <h1 className="font-head m-0 text-[20px] font-semibold leading-snug tracking-tight md:text-[22px]">{m.subject}</h1>
 
           {msgs.length > 1 && (
-            <span className="-mt-2 text-[12.5px] text-muted">{msgs.length} messages in this conversation, newest first</span>
+            <span className="-mt-2 text-[12.5px] text-muted">{msgs.length} messages in this conversation, {prefs.threadOrder === "oldest" ? "oldest" : "newest"} first</span>
           )}
-          {msgs.map((x, i) => (
+          {shown.map((x, i) => (
             <MessageCard
               key={`${x.folder}:${x.uid}`}
               m={x}
               me={me}
               openFolder={m.folder}
-              defaultOpen={i === 0 || (x.uid === m.uid && x.folder === m.folder) || !!x.unread}
+              defaultOpen={(prefs.threadOrder === "oldest" ? i === shown.length - 1 : i === 0) || (x.uid === m.uid && x.folder === m.folder) || !!x.unread}
               onCompose={onCompose}
             />
           ))}

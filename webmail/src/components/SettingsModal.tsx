@@ -6,8 +6,30 @@ import { api } from "@/lib/client";
 import { usePrefs } from "@/lib/prefs";
 import type { Prefs } from "@/lib/prefdefs";
 import { Close } from "./Icons";
-import { Dropdown } from "./Ribbon";
 import { SignaturePanel } from "./SignatureSettings";
+import {
+  AutoReplyPage,
+  CategoriesPage,
+  ComposePage,
+  EventsPage,
+  FormattingPage,
+  ForwardingPage,
+  JunkPage,
+  MessageHandlingPage,
+  NotificationsPage,
+  PeoplePage,
+  PrivacyPage,
+  Radios,
+  ReadingPanePage,
+  RulesPage,
+  Section,
+  Select,
+  StoragePage,
+  SyncPage,
+  TemplatesPage,
+  Toggle,
+  WorkHoursPage,
+} from "./SettingsPages";
 
 // Settings modelled on Outlook on the web (MTD-124, mockup approved 1 Dec 2026).
 // Sections on the left, their pages beside them, the page on the right.
@@ -22,9 +44,27 @@ export type SettingsPage =
   | "accessibility"
   | "messagelist"
   | "folderpane"
-  | "calview";
+  | "calview"
+  | "autoreply"
+  | "categories"
+  | "storage"
+  | "notifications"
+  | "privacy"
+  | "readingpane"
+  | "compose"
+  | "templates"
+  | "rules"
+  | "formatting"
+  | "junk"
+  | "sync"
+  | "handling"
+  | "forwarding"
+  | "events"
+  | "workhours"
+  | "people";
 
-type SectionKey = "account" | "general" | "mail" | "calendar";
+type SectionKey = "account" | "general" | "mail" | "calendar" | "people";
+type FolderLite = { path: string; name: string; role: string };
 type SharedBox = { address: string; name: string; access: "read" | "sendas" | "full" };
 
 const SECTIONS: { key: SectionKey; label: string; pages: { key: SettingsPage; label: string }[] }[] = [
@@ -35,7 +75,10 @@ const SECTIONS: { key: SectionKey; label: string; pages: { key: SettingsPage; la
       { key: "account", label: "Email account" },
       { key: "password", label: "Password" },
       { key: "shared", label: "Shared with me" },
+      { key: "autoreply", label: "Automatic replies" },
       { key: "signatures", label: "Signatures" },
+      { key: "categories", label: "Categories" },
+      { key: "storage", label: "Storage" },
       { key: "domains", label: "Your domains" },
     ],
   },
@@ -45,7 +88,9 @@ const SECTIONS: { key: SectionKey; label: string; pages: { key: SettingsPage; la
     pages: [
       { key: "language", label: "Language and time" },
       { key: "appearance", label: "Appearance" },
+      { key: "notifications", label: "Notifications" },
       { key: "accessibility", label: "Accessibility" },
+      { key: "privacy", label: "Privacy and data" },
     ],
   },
   {
@@ -53,10 +98,28 @@ const SECTIONS: { key: SectionKey; label: string; pages: { key: SettingsPage; la
     label: "Mail",
     pages: [
       { key: "messagelist", label: "Message list" },
+      { key: "readingpane", label: "Reading pane" },
       { key: "folderpane", label: "Folder pane" },
+      { key: "compose", label: "Compose" },
+      { key: "templates", label: "Templates" },
+      { key: "rules", label: "Rules" },
+      { key: "formatting", label: "Conditional formatting" },
+      { key: "junk", label: "Junk email" },
+      { key: "sync", label: "Sync email" },
+      { key: "handling", label: "Message handling" },
+      { key: "forwarding", label: "Forwarding" },
     ],
   },
-  { key: "calendar", label: "Calendar", pages: [{ key: "calview", label: "View" }] },
+  {
+    key: "calendar",
+    label: "Calendar",
+    pages: [
+      { key: "calview", label: "View" },
+      { key: "events", label: "Events and invitations" },
+      { key: "workhours", label: "Work hours" },
+    ],
+  },
+  { key: "people", label: "People", pages: [{ key: "people", label: "View" }] },
 ];
 
 /** Simple line icons (24px grid, 1.5 stroke); the chosen section shows the filled one, as in Outlook. */
@@ -84,6 +147,14 @@ function SectionIcon({ k, on }: { k: SectionKey; on: boolean }) {
         <path d="M3.5 6.5 12 12.5l8.5-6" stroke={cut} fill="none" />
       </svg>
     );
+  if (k === "people")
+    return (
+      <svg {...p}>
+        <circle cx="9" cy="8.5" r="3.5" />
+        <path d="M2.5 19.5c0-3.3 2.9-5 6.5-5s6.5 1.7 6.5 5" />
+        <path d="M15.5 5.3a3.3 3.3 0 0 1 0 6.4M17.5 14.8c2.3.5 4 2 4 4.7" fill="none" />
+      </svg>
+    );
   return (
     <svg {...p}>
       <rect x="3.5" y="4.5" width="17" height="16" rx="2" />
@@ -101,49 +172,8 @@ function SearchIcon() {
   );
 }
 
-// Controls, styled like the rest of MailTide.
-function Toggle({ on, label, hint, set }: { on: boolean; label: string; hint?: string; set: (v: boolean) => void }) {
-  return (
-    <label className="flex cursor-pointer items-start gap-3 py-1.5">
-      <button
-        type="button"
-        role="switch"
-        aria-checked={on}
-        onClick={() => set(!on)}
-        className={`relative mt-0.5 h-[19px] w-[34px] flex-none rounded-full transition-colors ${on ? "bg-orange" : "bg-[#cfc6c0]"}`}
-      >
-        <span className={`absolute top-[2px] h-[15px] w-[15px] rounded-full bg-white transition-all ${on ? "left-[17px]" : "left-[2px]"}`} />
-      </button>
-      <span>
-        <span className="block text-sm">{label}</span>
-        {hint && <span className="block text-[12.5px] text-muted">{hint}</span>}
-      </span>
-    </label>
-  );
-}
 
-function Radios<T extends string | number>({ name, value, options, set }: { name: string; value: T; options: [T, string][]; set: (v: T) => void }) {
-  return (
-    <div role="radiogroup" aria-label={name} className="flex flex-col gap-0.5">
-      {options.map(([v, l]) => (
-        <label key={String(v)} className="flex cursor-pointer items-center gap-2.5 py-1 text-sm">
-          <input type="radio" name={name} checked={value === v} onChange={() => set(v)} className="h-4 w-4 accent-[#E8693A]" />
-          {l}
-        </label>
-      ))}
-    </div>
-  );
-}
 
-function Section({ title, hint, children }: { title?: string; hint?: string; children: React.ReactNode }) {
-  return (
-    <section className="flex max-w-[640px] flex-col gap-1.5 pb-5">
-      {title && <h3 className="m-0 font-head text-[15px] font-semibold">{title}</h3>}
-      {hint && <p className="m-0 text-[13px] leading-relaxed text-ink-soft">{hint}</p>}
-      {children}
-    </section>
-  );
-}
 
 const ZONES = [
   ["Asia/Manila", "(UTC+08:00) Manila"],
@@ -159,14 +189,6 @@ const ZONES = [
   ["UTC", "(UTC) Coordinated Universal Time"],
 ] as const;
 
-function Select({ label, value, options, set }: { label: string; value: string; options: readonly (readonly [string, string])[]; set: (v: string) => void }) {
-  return (
-    <div className="flex max-w-[360px] flex-col gap-1 text-sm">
-      <span className="font-semibold">{label}</span>
-      <Dropdown label={label} value={value} options={options.map(([v, l]) => ({ value: v, label: l }))} onChange={set} className="w-full" />
-    </div>
-  );
-}
 
 function AccountPage({ email, shared }: { email: string; shared: SharedBox[] }) {
   const [me, setMe] = useState<{ org: string | null; plan: string | null; role: string | null; personal: boolean } | null>(null);
@@ -397,6 +419,7 @@ export default function SettingsModal({
   onClose,
   onSignatures,
   shared,
+  folders,
 }: {
   email: string;
   page: SettingsPage;
@@ -404,6 +427,7 @@ export default function SettingsModal({
   onClose: () => void;
   onSignatures: (d: SignatureData) => void;
   shared: SharedBox[];
+  folders: FolderLite[];
 }) {
   const [prefs, setPrefs] = usePrefs();
   const [query, setQuery] = useState("");
@@ -490,6 +514,23 @@ export default function SettingsModal({
             {page === "messagelist" && <MessageListPage p={prefs} set={setPrefs} />}
             {page === "folderpane" && <FolderPanePage p={prefs} set={setPrefs} />}
             {page === "calview" && <CalendarViewPage p={prefs} set={setPrefs} />}
+            {page === "autoreply" && <AutoReplyPage />}
+            {page === "categories" && <CategoriesPage p={prefs} set={setPrefs} />}
+            {page === "storage" && <StoragePage />}
+            {page === "notifications" && <NotificationsPage p={prefs} set={setPrefs} />}
+            {page === "privacy" && <PrivacyPage p={prefs} set={setPrefs} />}
+            {page === "readingpane" && <ReadingPanePage p={prefs} set={setPrefs} />}
+            {page === "compose" && <ComposePage p={prefs} set={setPrefs} />}
+            {page === "templates" && <TemplatesPage />}
+            {page === "rules" && <RulesPage folders={folders} />}
+            {page === "formatting" && <FormattingPage p={prefs} set={setPrefs} />}
+            {page === "junk" && <JunkPage />}
+            {page === "sync" && <SyncPage email={email} />}
+            {page === "handling" && <MessageHandlingPage p={prefs} set={setPrefs} />}
+            {page === "forwarding" && <ForwardingPage />}
+            {page === "events" && <EventsPage p={prefs} set={setPrefs} />}
+            {page === "workhours" && <WorkHoursPage p={prefs} set={setPrefs} />}
+            {page === "people" && <PeoplePage p={prefs} set={setPrefs} />}
           </div>
         </section>
       </div>

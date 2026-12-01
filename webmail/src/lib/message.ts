@@ -89,7 +89,7 @@ async function searchIds(c: ImapFlow, ids: string[]): Promise<number[]> {
  * Loads the opened message and the rest of its conversation from the open
  * folder, Inbox and Sent. Marks the opened message read. Newest first.
  */
-export async function loadThread(c: ImapFlow, folder: string, uid: number, also: number[] = []): Promise<{ opened: Full; messages: Full[] } | null> {
+export async function loadThread(c: ImapFlow, folder: string, uid: number, also: number[] = [], markSeen = true): Promise<{ opened: Full; messages: Full[] } | null> {
   let sent = "";
   try {
     sent = await folderFor(c, "sent");
@@ -101,7 +101,7 @@ export async function loadThread(c: ImapFlow, folder: string, uid: number, also:
   const lock0 = await openFresh(c, folder);
   let opened: Full | null;
   try {
-    opened = await parseOne(c, folder, uid, true);
+    opened = await parseOne(c, folder, uid, markSeen);
   } finally {
     lock0.release();
   }

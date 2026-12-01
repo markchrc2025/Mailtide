@@ -8,7 +8,7 @@ import { folderRole } from "@/lib/mail";
 const Body = z.object({
   folder: z.string().min(1).max(300),
   uids: z.array(z.number().int().positive()).min(1).max(500),
-  action: z.enum(["read", "unread", "flag", "unflag", "archive", "trash", "spam", "notspam", "move"]),
+  action: z.enum(["read", "unread", "flag", "unflag", "archive", "trash", "spam", "notspam", "move", "cat", "uncat"]),
   target: z.string().min(1).max(300).optional(),
 });
 
@@ -18,6 +18,7 @@ export const POST = authed(async (user, req: Request) => {
   if (!parsed.success) return fail("That action is not valid.");
   const { folder, uids, action, target } = parsed.data;
   const set = uids.join(",");
+  if ((action === "cat" || action === "uncat") && !/^MT_[A-Za-z0-9_]{1,60}$/.test(target ?? "")) return fail("That category is not valid.");
 
   // Work out where a move should go before locking the folder.
   let dest: string | null = null;
@@ -47,6 +48,12 @@ export const POST = authed(async (user, req: Request) => {
         break;
       case "unflag":
         await c.messageFlagsRemove(set, ["\\Flagged"], { uid: true });
+        break;
+      case "cat":
+        await c.messageFlagsAdd(set, [target!], { uid: true });
+        break;
+      case "uncat":
+        await c.messageFlagsRemove(set, [target!], { uid: true });
         break;
       default:
         if (dest === "__delete__") await c.messageDelete(set, { uid: true });

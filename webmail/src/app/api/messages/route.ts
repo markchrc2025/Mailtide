@@ -68,6 +68,8 @@ export const GET = authed(async (user, req: Request) => {
         seen: m.flags?.has("\\Seen") ?? false,
         flagged: m.flags?.has("\\Flagged") ?? false,
         answered: m.flags?.has("\\Answered") ?? false,
+        // Categories are IMAP keywords starting with MT_ (Settings, Account, Categories).
+        cats: [...(m.flags ?? [])].filter((f) => f.startsWith("MT_")),
         attachments: hasAttachments(m.bodyStructure),
         size: m.size,
         snippet,

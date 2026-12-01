@@ -10,6 +10,7 @@ export type MessageRow = {
   to: Address[];
   date: string;
   seen: boolean;
+  cats?: string[];
   flagged: boolean;
   answered: boolean;
   attachments: boolean;
@@ -131,7 +132,8 @@ export function longDate(iso: string): string {
 export function fileSize(n: number): string {
   if (n < 1024) return `${n} B`;
   if (n < 1024 * 1024) return `${Math.round(n / 1024)} KB`;
-  return `${(n / 1024 / 1024).toFixed(1)} MB`;
+  if (n < 1024 * 1024 * 1024) return `${(n / 1024 / 1024).toFixed(1)} MB`;
+  return `${(n / 1024 / 1024 / 1024).toFixed(1)} GB`;
 }
 
 export function splitAddresses(s: string): string[] {

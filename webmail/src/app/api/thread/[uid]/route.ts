@@ -18,7 +18,9 @@ export const GET = authed(async (user, req: Request, ctx: { params: Promise<{ ui
     .map(Number)
     .filter((x) => Number.isInteger(x) && x > 0)
     .slice(0, 40);
-  const out = await withImap(box, (c) => loadThread(c, folder, n, also));
+  // peek: the person's settings keep emails unread when opened (Settings, Mail, Message handling).
+  const peek = sp.get("peek") === "1";
+  const out = await withImap(box, (c) => loadThread(c, folder, n, also, !peek));
   if (!out) return fail("That message is gone. It may have been moved or deleted.", 404);
   return json({ subject: out.opened.subject, opened: { uid: out.opened.uid, folder: out.opened.folder }, messages: out.messages });
 });

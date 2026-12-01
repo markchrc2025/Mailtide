@@ -78,4 +78,15 @@ export const mailcow = {
     call("add/domain", { domain, description, aliases: "400", mailboxes: "50", defquota: "5120", maxquota: "10240", quota: "51200", active: active ? "1" : "0", backupmx: "0", relay_all_recipients: "0", restart_sogo: "10" }),
   editDomain: (domain: string, attr: Record<string, unknown>) => call("edit/domain", { items: [domain], attr }),
   addDkim: (domain: string) => call("add/dkim", { domains: domain, dkim_selector: "dkim", key_size: 2048 }),
+  // Sieve filters of a mailbox (MailTide keeps one, named "MailTide").
+  filters: async (username: string) => list<{ id: number; script_desc: string; filter_type: string; active: number | string }>(await call(`get/filters/${encodeURIComponent(username)}`)),
+  addFilter: (username: string, script: string) => call("add/filter", { username, script_desc: "MailTide", filter_type: "postfilter", active: "1", script_data: script }),
+  editFilter: (id: number, script: string) => call("edit/filter", { items: [String(id)], attr: { script_desc: "MailTide", filter_type: "postfilter", active: "1", script_data: script } }),
+  deleteFilter: (id: number) => call("delete/filter", [String(id)]),
+  // Spam filter settings of a mailbox: the score where mail goes to Junk, and allow and block lists.
+  spamScore: async (username: string) => (await call<{ score?: string } | Record<string, never>>(`get/spam-score/${encodeURIComponent(username)}`)) as { score?: string },
+  setSpamScore: (username: string, score: string) => call("edit/spam-score", { items: [username], attr: { spam_score: score } }),
+  policies: async (username: string, kind: "wl" | "bl") => list<{ prefid: number; value: string }>(await call(`get/policy_${kind}_mailbox/${encodeURIComponent(username)}`)),
+  addPolicy: (username: string, kind: "wl" | "bl", from: string) => call("add/mailbox-policy", { username, object_list: kind, object_from: from }),
+  deletePolicy: (prefid: number) => call("delete/mailbox-policy", [String(prefid)]),
 };

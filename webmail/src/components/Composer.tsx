@@ -1,4 +1,5 @@
 "use client";
+import { usePrefs } from "@/lib/prefs";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { api, fileSize, splitAddresses, type Attachment } from "@/lib/client";
@@ -218,7 +219,17 @@ export default function Composer({
   const [cc, setCc] = useState<string[]>(() => splitAddresses(initial.cc ?? ""));
   const [bcc, setBcc] = useState<string[]>(() => splitAddresses(initial.bcc ?? ""));
   const [showCc, setShowCc] = useState(true);
-  const [showBcc, setShowBcc] = useState(!!initial.bcc);
+  const [prefs] = usePrefs();
+  // Settings, Mail, Compose: "Always show Bcc".
+  const [showBcc, setShowBcc] = useState(!!initial.bcc || prefs.alwaysBcc);
+  // Undo send: seconds left before the email goes, and a way to stop it.
+  const [countdown, setCountdown] = useState(0);
+  // Templates from the Templates folder (Settings, Mail, Templates).
+  const [templates, setTemplates] = useState<{ uid: number; subject: string }[] | null>(null);
+  useEffect(() => {
+    api<{ templates: { uid: number; subject: string }[] }>("/api/account/templates").then((r) => setTemplates(r.templates), () => setTemplates([]));
+  }, []);
+  const undoRef = useRef<(() => void) | null>(null);
   const [showFrom, setShowFrom] = useState(true);
   const [subject, setSubject] = useState(initial.subject ?? "");
   const [firstHtml] = useState(() => initial.html || initialBodyHtml(initial.text ?? "", ""));
@@ -406,7 +417,38 @@ export default function Composer({
     if (all.length === 0) return setError(NO_RECIPIENT);
     if (all.some((a) => !isEmail(a))) return setError(BAD_ADDRESS);
     if (!subject.trim() && !(await askConfirm({ title: "Send without a subject?", confirmLabel: "Send anyway" }))) return;
+    // Settings, Mail, Compose: warn when the text mentions an attachment but none is added.
+    const text = rich.current?.root()?.innerText ?? "";
+    if (prefs.warnAttach && files.length === 0 && /\b(attach(ed|ment|ments|ing)?|enclosed|nakalakip|naka-attach)\b/i.test(`${subject}\n${text.split(/\n-{2,}|\nOn .+wrote:/)[0]}`)) {
+      if (!(await askConfirm({ title: "Send without an attachment?", message: "Your email mentions an attachment, but nothing is attached.", confirmLabel: "Send anyway" }))) return;
+    }
     setBusy("send");
+    // Settings, Mail, Compose: Undo send holds the email for the chosen seconds.
+    if (prefs.undoSend > 0) {
+      const go = await new Promise<boolean>((resolve) => {
+        let left = prefs.undoSend;
+        setCountdown(left);
+        const id = window.setInterval(() => {
+          left -= 1;
+          setCountdown(left);
+          if (left <= 0) {
+            window.clearInterval(id);
+            undoRef.current = null;
+            resolve(true);
+          }
+        }, 1000);
+        undoRef.current = () => {
+          window.clearInterval(id);
+          undoRef.current = null;
+          setCountdown(0);
+          resolve(false);
+        };
+      });
+      if (!go) {
+        setBusy("");
+        return;
+      }
+    }
     try {
       if (inflight.current) await inflight.current.catch(() => null);
       await post("send", l);
@@ -456,6 +498,20 @@ export default function Composer({
   useEffect(() => {
     register(() => closeRef.current());
   });
+
+  async function insertTemplate(v: string) {
+    if (v === "__manage__") {
+      setError("Open Settings, Mail, Templates in the mail window to add or delete templates.");
+      return;
+    }
+    try {
+      const t = await api<{ subject: string; text: string }>(`/api/account/templates?uid=${encodeURIComponent(v)}`);
+      if (!subject.trim() && t.subject) setSubject(t.subject);
+      rich.current?.insertText(t.text);
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }
 
   function pickSignature(id: number | null) {
     putSignature(id === null ? "" : (mySigs.find((s) => s.id === id)?.body ?? ""));
@@ -660,7 +716,18 @@ export default function Composer({
         </Group>
         <Group label="Save">
           <Btn icon={<Save size={17} />} label={busy === "draft" ? "Saving..." : "Save draft"} disabled={!!busy} onClick={saveNow} />
-          <Btn soon icon={<TextIcon size={17} />} label="Mail template" caret />
+          <span className="flex flex-none items-center gap-1.5 self-center text-ink-soft">
+            <TextIcon size={17} />
+            <Dropdown
+              id="mt-template"
+              label="Insert template"
+              value={null}
+              placeholder={templates === null ? "Templates..." : "Insert template"}
+              options={[...(templates ?? []).map((t) => ({ value: String(t.uid), label: t.subject })), { value: "__manage__", label: "Manage templates in Settings" }]}
+              onChange={insertTemplate}
+              className="h-[30px] w-[150px] rounded-lg border border-line-strong bg-white px-2 text-[13.5px] text-ink hover:bg-paper"
+            />
+          </span>
         </Group>
       </RibbonRow>
     ) : null;
@@ -839,9 +906,18 @@ export default function Composer({
               Subject
             </label>
             <input id={`${uid}subject`} value={subject} onChange={(e) => setSubject(e.target.value)} placeholder="Add a subject" className="h-9 min-w-0 flex-1 bg-transparent text-base text-ink outline-none placeholder:text-muted" />
-            <span role="status" className="flex-none text-[12.5px] text-muted">
-              {status}
-            </span>
+            {countdown > 0 ? (
+              <span role="status" className="flex flex-none items-center gap-2 text-[12.5px] text-ink-soft">
+                Sending in {countdown} s
+                <button type="button" onClick={() => undoRef.current?.()} className="rounded-md border border-line-strong px-2 py-0.5 font-semibold text-orange-text hover:bg-bg">
+                  Undo
+                </button>
+              </span>
+            ) : (
+              <span role="status" className="flex-none text-[12.5px] text-muted">
+                {status}
+              </span>
+            )}
           </div>
         </div>
         <RichText ref={rich} initialHtml={firstHtml} onChange={setHtml} onState={setAt} label="Message" />

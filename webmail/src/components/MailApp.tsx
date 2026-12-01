@@ -63,6 +63,8 @@ import { printEmail } from "@/lib/print";
 import { Btn, Dropdown, Group, SmallBtn, RibbonModeContext, RibbonRow, Rows, type RibbonMode } from "./Ribbon";
 import SettingsModal, { type SettingsPage } from "./SettingsModal";
 import { usePrefs } from "@/lib/prefs";
+import { catKey } from "@/lib/prefdefs";
+import { askConfirm } from "./Dialogs";
 
 /** An email being written. Each one has a tab under the reading pane. */
 type OpenDraft = { id: number; draft: Draft; subject: string; savedUid?: number };
@@ -268,6 +270,47 @@ export default function MailApp({ email, build }: { email: string; build: string
     loadList();
   }, [loadList]);
 
+  // Settings, General, Notifications: tell the person about new email in the Inbox.
+  const inboxNext = useRef(0);
+  const prefsRef = useRef(prefs);
+  prefsRef.current = prefs;
+  useEffect(() => {
+    if (mbox) return;
+    const tick = async () => {
+      try {
+        const s = await api<{ uidNext: number; unseen: number }>("/api/poll?folder=INBOX");
+        const before = inboxNext.current;
+        inboxNext.current = s.uidNext;
+        if (!before || s.uidNext <= before) return;
+        const p = prefsRef.current;
+        const n = s.uidNext - before;
+        const text = n === 1 ? "You have a new email." : `You have ${n} new emails.`;
+        if (p.sound) {
+          try {
+            const a = new AudioContext();
+            const o = a.createOscillator();
+            const g = a.createGain();
+            o.frequency.value = 880;
+            g.gain.setValueAtTime(0.08, a.currentTime);
+            g.gain.exponentialRampToValueAtTime(0.0001, a.currentTime + 0.35);
+            o.connect(g).connect(a.destination);
+            o.start();
+            o.stop(a.currentTime + 0.35);
+          } catch {
+            /* no sound available */
+          }
+        }
+        if (p.newMailAlert === "browser" && "Notification" in window && Notification.permission === "granted" && document.hidden) new Notification("MailTide", { body: text, icon: "/favicon.ico" });
+        else if (p.newMailAlert !== "none") flash(text);
+      } catch {
+        /* the next tick will try again */
+      }
+    };
+    tick();
+    const id = window.setInterval(tick, 30_000);
+    return () => window.clearInterval(id);
+  }, [mbox, flash]);
+
   // Check for new mail every 30 seconds while the tab is open.
   useEffect(() => {
     uidNextRef.current = 0;
@@ -297,12 +340,23 @@ export default function MailApp({ email, build }: { email: string; build: string
       try {
         const row = rows.find((r) => r.uid === uid);
         const also = (row?.uids || []).filter((u) => u !== uid);
-        const t = await api<Thread>(box(`/api/thread/${uid}?folder=${encodeURIComponent(folder)}${also.length ? `&also=${also.join(",")}` : ""}`));
+        // Settings, Mail, Message handling: read when opened, after 5 seconds, or only when marked.
+        const peek = prefs.markRead !== "open";
+        const t = await api<Thread>(box(`/api/thread/${uid}?folder=${encodeURIComponent(folder)}${also.length ? `&also=${also.join(",")}` : ""}${peek ? "&peek=1" : ""}`));
         if (mbox) t.messages = t.messages.map((x) => ({ ...x, attachments: x.attachments.map((a) => ({ ...a, url: `${a.url}&mbox=${encodeURIComponent(mbox)}` })) }));
         setSelectedKey(row?.key);
         const m = t.messages.find((x) => x.uid === t.opened.uid && x.folder === t.opened.folder) || t.messages[0];
         setThread(t.messages);
         setMessage(m);
+        if (peek) {
+          if (prefs.markRead === "delay" && row && !row.seen) {
+            window.clearTimeout(readTimer.current);
+            readTimer.current = window.setTimeout(() => {
+              if (selectedRef.current === uid) actRef.current("read", [uid]);
+            }, 5000);
+          }
+          return;
+        }
         setRows((rs) => rs.map((r) => (r.uid === uid ? { ...r, seen: true } : r)));
         // Opening a conversation reads all of it, like Outlook.
         const unreadOthers = t.messages.filter((x) => x.folder === folder && x.unread && x.uid !== uid).map((x) => x.uid);
@@ -320,8 +374,13 @@ export default function MailApp({ email, build }: { email: string; build: string
         setMessageLoading(false);
       }
     },
-    [folder, rows, flash, loadFolders, box, mbox],
+    [folder, rows, flash, loadFolders, box, mbox, prefs.markRead],
   );
+  const openRef = useRef(open_);
+  openRef.current = open_;
+  const readTimer = useRef<number | undefined>(undefined);
+  const selectedRef = useRef<number | null>(null);
+  selectedRef.current = selected;
 
   const act = useCallback(
     async (action: string, picked: number[], target?: string) => {
@@ -335,11 +394,17 @@ export default function MailApp({ email, build }: { email: string; build: string
           body: JSON.stringify({ folder, uids, action, target }),
         });
         if (r.moved || r.deleted) {
+          const order = rows.filter((x) => !hit(x) || (selected !== null && (x.uids ?? [x.uid]).includes(selected)));
+          const at = selected === null ? -1 : order.findIndex((x) => (x.uids ?? [x.uid]).includes(selected));
+          const left = order.filter((x) => !hit(x));
           setRows((rs) => rs.filter((x) => !hit(x)));
           setTotal((t) => Math.max(0, t - uids.length));
           if (selected && uids.includes(selected)) {
+            // Settings, Mail, Reading pane: open the next or previous email, or go back to the list.
+            const nextRow = at < 0 ? undefined : prefs.afterMove === "next" ? left[at] : prefs.afterMove === "previous" ? left[at - 1] : undefined;
             setSelected(null);
             setMessage(null);
+            if (nextRow) window.setTimeout(() => openRef.current(nextRow.uid), 0);
           }
           const label: Record<string, string> = { archive: "Archived", trash: r.deleted ? "Deleted for good" : "Moved to Trash", spam: "Marked as spam", notspam: "Moved to Inbox", move: "Moved" };
           flash(`${label[action] ?? "Done"}${picked.length > 1 ? ` (${picked.length})` : ""}`);
@@ -360,8 +425,36 @@ export default function MailApp({ email, build }: { email: string; build: string
         flash((e as Error).message, "error");
       }
     },
-    [folder, selected, message, flash, loadFolders, rows, box],
+    [folder, selected, message, flash, loadFolders, rows, box, prefs.afterMove],
   );
+  const actRef = useRef(act);
+  actRef.current = act;
+
+  /** Adds or removes a category (an IMAP keyword) on the chosen emails. */
+  async function categorize(key: string, on: boolean) {
+    const uids = [...new Set(targets.flatMap((u) => rows.find((r) => r.uid === u)?.uids ?? [u]))];
+    if (!uids.length) return;
+    try {
+      await api(box("/api/actions"), { method: "POST", body: JSON.stringify({ folder, uids, action: on ? "cat" : "uncat", target: key }) });
+      setRows((rs) => rs.map((r) => ((r.uids ?? [r.uid]).some((u) => uids.includes(u)) ? { ...r, cats: on ? [...new Set([...(r.cats ?? []), key])] : (r.cats ?? []).filter((x) => x !== key) } : r)));
+    } catch (e) {
+      flash((e as Error).message, "error");
+    }
+  }
+
+  /** Puts the sender on the blocked list (Settings, Mail, Junk email) and moves this email to Junk. */
+  async function blockSender() {
+    const sender = message?.from[0]?.address;
+    if (!sender || !message) return;
+    if (!(await askConfirm({ title: `Block ${sender}?`, message: "Email from this sender will go to your Junk folder. You can undo this in Settings, Mail, Junk email.", confirmLabel: "Block" }))) return;
+    try {
+      await api("/api/account/junk", { method: "POST", body: JSON.stringify({ add: "blocked", value: sender.toLowerCase() }) });
+      if (role !== "junk") await act("spam", [message.uid]);
+      flash(`Blocked ${sender}`);
+    } catch (e) {
+      flash((e as Error).message, "error");
+    }
+  }
 
   function switchFolder(path: string) {
     setFolder(path);
@@ -617,7 +710,7 @@ export default function MailApp({ email, build }: { email: string; build: string
                     <Btn disabled={!targets.length} icon={<Trash size={17} />} label={role === "trash" ? "Delete for good" : "Delete"} onClick={() => act("trash", targets)} />
                     {role !== "archive" && <Btn disabled={!targets.length} icon={<Archive size={17} />} label="Archive" onClick={() => act("archive", targets)} />}
                     <Btn disabled={!targets.length} icon={<Spam size={17} />} label={role === "junk" ? "Not spam" : "Spam"} onClick={() => act(role === "junk" ? "notspam" : "spam", targets)} />
-                    <Btn soon icon={<Shield size={17} />} label="Block sender" />
+                    <Btn disabled={!message} icon={<Shield size={17} />} label="Block sender" onClick={blockSender} />
                   </Group>
                   <Group label="Respond">
                     <Btn disabled={!message} icon={<Reply size={17} />} label="Reply" onClick={() => message && compose(replyDraft(latestFromOthers(), email, false))} />
@@ -639,13 +732,33 @@ export default function MailApp({ email, build }: { email: string; build: string
                           className="h-[30px] w-[130px] rounded-lg border border-line-strong bg-white px-2 text-[13.5px] text-ink hover:bg-paper"
                         />
                       </span>
-                      <SmallBtn soon icon={<Log size={15} />} label="Rules" caret />
+                      <SmallBtn icon={<Log size={15} />} label="Rules" onClick={() => setSettingsPage("rules")} />
                     </Rows>
                   </Group>
                   <Group label="Tags">
                     <Btn disabled={!targets.length} icon={<EnvelopeOpen size={17} />} label={allTargetsRead ? "Mark unread" : "Mark read"} onClick={() => act(allTargetsRead ? "unread" : "read", targets)} />
                     <Btn disabled={!targets.length} icon={<Star size={17} filled={allTargetsStarred} />} label={allTargetsStarred ? "Unstar" : "Star"} onClick={() => act(allTargetsStarred ? "unflag" : "flag", targets)} />
-                    <Btn soon icon={<Tag size={17} />} label="Categorize" caret />
+                    <span className="flex flex-none items-center gap-1.5 self-center text-ink-soft">
+                      <Tag size={17} />
+                      <Dropdown
+                        id="mt-categorize"
+                        label="Categorize"
+                        value={null}
+                        placeholder="Categorize"
+                        disabled={!targets.length}
+                        options={[
+                          ...prefs.categories.map((c) => ({ value: catKey(c.name), label: `${targetRows.length && targetRows.every((r) => r.cats?.includes(catKey(c.name))) ? "✓ " : ""}${c.name}`, style: { borderLeft: `4px solid ${c.color}` } })),
+                          { value: "__clear__", label: "Clear categories" },
+                          { value: "__manage__", label: "Manage categories" },
+                        ]}
+                        onChange={(k) => {
+                          if (k === "__manage__") return setSettingsPage("categories");
+                          if (k === "__clear__") return prefs.categories.forEach((c) => categorize(catKey(c.name), false));
+                          categorize(k, !(targetRows.length && targetRows.every((r) => r.cats?.includes(k))));
+                        }}
+                        className="h-[30px] w-[130px] rounded-lg border border-line-strong bg-white px-2 text-[13.5px] text-ink hover:bg-paper"
+                      />
+                    </span>
                     <Btn soon icon={<Pin size={17} />} label="Pin" />
                     <Btn soon icon={<Clock size={17} />} label="Snooze" caret />
                   </Group>
@@ -827,12 +940,18 @@ export default function MailApp({ email, build }: { email: string; build: string
                       const isSel = m.uid === selected || (m.uids ?? []).includes(selected ?? -1);
                       const count = m.count ?? 1;
                       const open = expanded.has(m.uid);
+                      // Settings, Mail, Conditional formatting: the first matching rule colours the row.
+                      const rule = prefs.formatRules.find((x) => {
+                        const hay = x.field === "from" ? m.from.map((a) => `${a.name} ${a.address}`).join(" ") : m.subject;
+                        return hay.toLowerCase().includes(x.contains.toLowerCase());
+                      });
                       return (
                         <div key={m.uid} className="border-t border-line-faint">
                           <div
                             className={`group flex cursor-pointer gap-2 py-[11px] pl-1.5 pr-3.5 ${
                               isSel ? "bg-[#FBF3EE] shadow-[inset_3px_0_0_#E8693A]" : !m.seen ? "bg-white shadow-[inset_3px_0_0_#E8693A] hover:bg-paper" : "bg-white hover:bg-paper"
                             }`}
+                            style={rule && !isSel ? { boxShadow: `inset 3px 0 0 ${rule.color}`, background: `${rule.color}14` } : undefined}
                             onClick={() => (role === "drafts" ? openDraft(m.uid) : open_(m.uid))}
                           >
                             {count > 1 ? (
@@ -890,7 +1009,12 @@ export default function MailApp({ email, build }: { email: string; build: string
                                 {m.attachments && <Clip size={13} className="flex-none text-muted" />}
                               </div>
                               <div className="flex items-baseline gap-2">
-                                <span className={`flex-1 truncate text-[13.5px] ${m.seen ? "font-normal text-ink" : "font-semibold text-orange-text"}`}>{m.subject}</span>
+                                <span className={`flex-1 truncate text-[13.5px] ${m.seen ? "font-normal text-ink" : "font-semibold text-orange-text"}`} style={rule ? { color: rule.color } : undefined}>{m.subject}</span>
+                                {prefs.categories
+                                  .filter((c) => m.cats?.includes(catKey(c.name)))
+                                  .map((c) => (
+                                    <span key={c.name} title={c.name} className="h-2.5 w-2.5 flex-none self-center rounded-sm" style={{ background: c.color }} />
+                                  ))}
                                 <span className="flex-none text-[12.5px] text-muted">{shortDate(m.date)}</span>
                               </div>
                               {(() => {
@@ -959,7 +1083,7 @@ export default function MailApp({ email, build }: { email: string; build: string
               me={email}
               fromOptions={fromOptions}
               signatures={signatures}
-              pool={people}
+              pool={prefs.suggestRecent ? people : people.filter((x) => x.source !== "recent")}
               onOpenSignatures={() => setSettingsPage("signatures")}
               ribbonSlot={ribbonSlot}
               ribbonTab={shownTab}
@@ -1030,6 +1154,7 @@ export default function MailApp({ email, build }: { email: string; build: string
           onClose={() => setSettingsPage(null)}
           onSignatures={setSignatures}
           shared={shared}
+          folders={folders.map((f) => ({ path: f.path, name: f.name, role: f.role }))}
         />
       )}
     </Shell>

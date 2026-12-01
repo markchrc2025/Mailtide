@@ -1,4 +1,5 @@
 "use client";
+import { usePrefs } from "@/lib/prefs";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, avatarColors } from "@/lib/client";
 import { askConfirm, askText } from "./Dialogs";
@@ -25,7 +26,9 @@ type Folder = "all" | "favorites" | "lists" | "deleted" | `cat:${string}`;
 type Form = { first: string; last: string; email: string; email2: string; phone: string; company: string; title: string; notes: string; categories: string; favorite: boolean };
 
 const blank: Form = { first: "", last: "", email: "", email2: "", phone: "", company: "", title: "", notes: "", categories: "", favorite: false };
-const label = (c: Contact) => c.name || c.emails[0]?.value || "(no name)";
+// Settings, People, View: "First name first" or "Last name first".
+let NAME_ORDER: "first" | "last" = "first";
+const label = (c: Contact) => (NAME_ORDER === "last" && c.first && c.last ? `${c.last}, ${c.first}` : c.name) || c.emails[0]?.value || "(no name)";
 const ini = (c: Contact) =>
   (label(c).replace(/[@.].*$/, "").split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join("") || "?").toUpperCase();
 
@@ -64,6 +67,8 @@ function toBody(f: Form, c?: Contact) {
 }
 
 export default function ContactsApp({ build }: { build: string }) {
+  const [prefs] = usePrefs();
+  NAME_ORDER = prefs.nameOrder;
   const [contacts, setContacts] = useState<Contact[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -213,7 +218,7 @@ export default function ContactsApp({ build }: { build: string }) {
 
   // Letter groups for the list.
   const groups: { letter: string; items: Contact[] }[] = [];
-  for (const c of shown) {
+  for (const c of [...shown].sort((a, b) => label(a).localeCompare(label(b)))) {
     const L = (label(c)[0] || "#").toUpperCase().replace(/[^A-Z]/, "#");
     const g = groups[groups.length - 1];
     if (g && g.letter === L) g.items.push(c);
