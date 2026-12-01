@@ -1,16 +1,18 @@
 "use client";
-import { useEffect, useState } from "react";
 import PasswordPanel from "./PasswordPanel";
 import type { SignatureData } from "@/lib/compose";
-import { Close, Contacts, Mail } from "./Icons";
+import { Close, Globe, Mail, Shield, Signature } from "./Icons";
 import { SignaturePanel } from "./SignatureSettings";
 
 export type SettingsPage = "signatures" | "layout" | "domains" | "password";
 type Toggle = { label: string; hint: string; on: boolean; set: (v: boolean) => void };
 
-const TREE: { key: string; label: string; icon: React.ReactNode; pages: { key: SettingsPage; label: string }[] }[] = [
-  { key: "account", label: "Account", icon: <Contacts size={17} />, pages: [{ key: "signatures", label: "Signatures" }, { key: "password", label: "Password" }, { key: "domains", label: "Your domains" }] },
-  { key: "mail", label: "Mail", icon: <Mail size={17} />, pages: [{ key: "layout", label: "Layout" }] },
+// One menu, as in the approved mockup (MTD-123): each item opens its page beside it.
+const PAGES: { key: SettingsPage; label: string; title: string; icon: React.ReactNode }[] = [
+  { key: "layout", label: "Mail", title: "Mail layout", icon: <Mail size={17} /> },
+  { key: "signatures", label: "Signatures", title: "Signatures", icon: <Signature size={17} /> },
+  { key: "password", label: "Account", title: "Account", icon: <Shield size={17} /> },
+  { key: "domains", label: "Your domains", title: "Your domains", icon: <Globe size={17} /> },
 ];
 
 /**
@@ -32,36 +34,17 @@ export default function SettingsModal({
   onSignatures: (d: SignatureData) => void;
   layout: Toggle[];
 }) {
-  const section = TREE.find((t) => t.pages.some((p) => p.key === page)) ?? TREE[0];
-  const [open, setOpen] = useState(section.key);
-  useEffect(() => setOpen(section.key), [section.key]);
-  const shown = TREE.find((t) => t.key === open) ?? section;
-  const title = TREE.flatMap((t) => t.pages).find((p) => p.key === page)?.label ?? "Settings";
+  const title = PAGES.find((p) => p.key === page)?.title ?? "Settings";
   const item = (on: boolean) => `flex h-[38px] w-full flex-none items-center gap-2.5 rounded-lg px-3 text-left text-sm ${on ? "bg-[#FBF3EE] font-semibold shadow-[inset_3px_0_0_#E8693A]" : "text-ink hover:bg-paper"}`;
 
   return (
     <div className="fixed inset-0 z-40 flex items-center justify-center bg-[rgba(46,36,28,.42)] p-3 md:p-8" onMouseDown={(e) => e.target === e.currentTarget && onClose()} onKeyDown={(e) => e.key === "Escape" && onClose()}>
       <div role="dialog" aria-modal="true" aria-label="Settings" className="flex h-full max-h-[820px] w-full max-w-[1180px] flex-col overflow-hidden rounded-2xl bg-white shadow-[0_24px_60px_rgba(46,36,28,.3)] md:flex-row">
-        <nav aria-label="Settings sections" className="flex flex-none flex-col gap-0.5 border-b border-line bg-bg px-3 py-4 md:w-[210px] md:border-b-0 md:border-r">
+        <nav aria-label="Settings pages" className="flex flex-none flex-col gap-0.5 border-b border-line bg-bg px-3 py-4 md:w-[210px] md:border-b-0 md:border-r">
           <b className="px-2 pb-3 font-head text-xl font-semibold">Settings</b>
-          {TREE.map((t) => (
-            <button
-              key={t.key}
-              aria-current={shown.key === t.key}
-              onClick={() => {
-                setOpen(t.key);
-                onPage(t.pages[0].key);
-              }}
-              className={item(shown.key === t.key)}
-            >
-              <span className="flex text-ink-soft">{t.icon}</span>
-              {t.label}
-            </button>
-          ))}
-        </nav>
-        <nav aria-label={`${shown.label} pages`} className="flex flex-none flex-col gap-0.5 border-b border-line bg-paper px-3 py-4 md:w-[200px] md:border-b-0 md:border-r md:pt-[62px]">
-          {shown.pages.map((p) => (
+          {PAGES.map((p) => (
             <button key={p.key} aria-current={page === p.key ? "page" : undefined} onClick={() => onPage(p.key)} className={item(page === p.key)}>
+              <span className="flex text-ink-soft">{p.icon}</span>
               {p.label}
             </button>
           ))}
