@@ -13,7 +13,11 @@ const ORG_DOMAINS: Record<string, string[]> = (() => {
   } catch {
     /* fall back to the default below */
   }
-  return { "Sentire Solutions": ["sentire.solutions", "mail.sentire.solutions", "mailtide.sentire.solutions"] };
+  return {
+    "Sentire Solutions": ["sentire.solutions", "mail.sentire.solutions", "mailtide.sentire.solutions"],
+    // mail.mcrctas.com is the sending domain of the MCRC apps; it belongs to the same organization.
+    "MCRC Tax and Accounting Services": ["mcrctas.com", "mail.mcrctas.com"],
+  };
 })();
 
 export type Org = { name: string; domains: string[] };

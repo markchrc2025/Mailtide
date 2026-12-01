@@ -81,6 +81,14 @@ create table if not exists signatures (
   created_at timestamptz not null default now()
 );
 create index if not exists signatures_owner on signatures (owner, mailbox);
+-- O0 (1 Dec 2026): organizations the Platform Owner created get their Org Owner named directly.
+insert into roles (org, member, role)
+  values ('MCRC Tax and Accounting Services', 'christian.canlubo@mcrctas.com', 'Org Owner')
+  on conflict (org, member) do nothing;
+insert into audit (org, actor, area, action, detail)
+  select 'MCRC Tax and Accounting Services', 'Platform Owner', 'Users and roles',
+         'Named Org Owner by the Platform Owner', '{"member":"christian.canlubo@mcrctas.com"}'::jsonb
+  where not exists (select 1 from audit where org = 'MCRC Tax and Accounting Services' and action = 'Named Org Owner by the Platform Owner');
 create table if not exists signature_defaults (
   owner text not null,
   mailbox text not null,
