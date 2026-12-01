@@ -100,7 +100,10 @@ def folders(g, uid):
     out = []
 
     def walk(path, prefix):
-        for f in g.pages(path + "?includeHiddenFolders=false&$top=100&$select=id,displayName,totalItemCount,sizeInBytes,childFolderCount"):
+        # Folder size is the MAPI property PR_MESSAGE_SIZE_EXTENDED (Long 0x0E08); v1.0 has no size field.
+        q = "?$top=100&$select=id,displayName,totalItemCount,childFolderCount&$expand=singleValueExtendedProperties($filter=id%20eq%20%27Long%200x0E08%27)"
+        for f in g.pages(path + q):
+            size = next((int(x["value"]) for x in f.get("singleValueExtendedProperties", []) if x.get("value")), 0)
             wk = ids.get(f["id"])
             if wk:
                 target = WELL_KNOWN[wk]
@@ -109,7 +112,7 @@ def folders(g, uid):
             else:
                 target = (prefix + "/" if prefix else "") + f["displayName"].replace("/", "-")
             out.append({"id": f["id"], "name": f["displayName"], "target": target,
-                        "count": f.get("totalItemCount", 0), "bytes": f.get("sizeInBytes", 0)})
+                        "count": f.get("totalItemCount", 0), "bytes": size})
             if f.get("childFolderCount"):
                 walk(f"/users/{uid}/mailFolders/{f['id']}/childFolders", target or f["displayName"])
 
@@ -118,9 +121,10 @@ def folders(g, uid):
 
 
 def cmd_inventory(g):
-    users = list(g.pages("/users?$top=100&$select=id,displayName,userPrincipalName,mail,accountEnabled,proxyAddresses,assignedLicenses"))
+    users = [u for u in g.pages("/users?$top=100&$select=id,displayName,userPrincipalName,mail,accountEnabled,proxyAddresses,assignedLicenses,userType")
+             if u.get("userType") != "Guest"]  # guests (#EXT#) have no mailbox in this tenant
     total = 0
-    print(f"{'Mailbox':40} {'Name':28} {'On':3} {'Items':>8} {'Size MB':>9}  Aliases")
+    print(f"{'Account':40} {'Name':28} {'On':3} {'Items':>8} {'Size MB':>9}  Aliases")
     for u in sorted(users, key=lambda x: x["userPrincipalName"].lower()):
         aliases = [p[5:] for p in u.get("proxyAddresses", []) if p.lower().startswith("smtp:") and p[5:].lower() != (u.get("mail") or "").lower()]
         try:
@@ -128,7 +132,7 @@ def cmd_inventory(g):
             items, size = sum(f["count"] for f in fs), sum(f["bytes"] for f in fs)
         except RuntimeError as e:
             items, size = "-", 0
-            aliases.append("no mailbox (" + str(e).split(":")[0] + ")")
+            aliases.append("NO MAILBOX: " + str(e)[:200])
         total += size
         print(f"{u['userPrincipalName'][:40]:40} {(u.get('displayName') or '')[:28]:28} {'yes' if u.get('accountEnabled') else 'no':3} "
               f"{items:>8} {size / 1048576:>9.1f}  {', '.join(aliases)}")
