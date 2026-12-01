@@ -29,7 +29,7 @@ export const POST = adminRoute(async ({ user, org }, req: Request) => {
   try {
     const address = `${b.local.toLowerCase()}@${b.domain}`;
     await mailcow.addAlias(address, b.goto.join(","));
-    await audit(org.name, user.email, "Aliases", `Alias ${address} created, delivers to ${b.goto.join(", ")}`);
+    await audit(org.id, user.email, "Aliases", `Alias ${address} created, delivers to ${b.goto.join(", ")}`);
     return json({ ok: true });
   } catch (e) {
     return adminFail(e);
@@ -42,7 +42,7 @@ export const DELETE = adminRoute(async ({ user, org }, req: Request) => {
     const a = (await mailcow.aliases()).find((x) => x.id === id);
     if (!a || !org.domains.includes(a.domain)) return fail("That alias is not in your organization.", 403);
     await mailcow.deleteAlias(id);
-    await audit(org.name, user.email, "Aliases", `Alias ${a.address} deleted`);
+    await audit(org.id, user.email, "Aliases", `Alias ${a.address} deleted`);
     return json({ ok: true });
   } catch (e) {
     return adminFail(e);

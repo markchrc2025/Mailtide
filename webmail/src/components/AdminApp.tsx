@@ -1,5 +1,6 @@
 "use client";
 import Link from "next/link";
+import { Dropdown } from "./Ribbon";
 import { useCallback, useEffect, useState } from "react";
 import { api } from "@/lib/client";
 import { askConfirm } from "./Dialogs";
@@ -146,7 +147,7 @@ export default function AdminApp({ section, build }: { section: Section; build: 
     setToast(t);
     window.setTimeout(() => setToast(""), 4000);
   };
-  const ov = useLoad<{ org: string; role: string; connected: boolean; db: boolean; domains: { name: string; ok: boolean; mailboxes: number }[]; mailboxes: number; storage: number; shared: number; activity: { at: string; actor: string; area: string; action: string }[] }>(
+  const ov = useLoad<{ org: string; status: string; plan: string | null; complimentaryUntil: string | null; role: string; connected: boolean; db: boolean; domains: { name: string; ok: boolean; mailboxes: number }[]; mailboxes: number; storage: number; shared: number; activity: { at: string; actor: string; area: string; action: string }[] }>(
     "/api/admin/overview",
   );
 
@@ -179,12 +180,12 @@ export default function AdminApp({ section, build }: { section: Section; build: 
         </nav>
         <main className="flex min-w-0 flex-[999_1_560px] flex-col gap-[18px] px-6 pb-8 pt-[22px]">
           {section === "home" && <HomePage ov={ov} />}
-          {section === "users" && <UsersPage flash={flash} />}
+          {section === "users" && <UsersPage flash={flash} role={ov.data?.role} />}
           {section === "mailboxes" && <MailboxesPage flash={flash} />}
           {section === "shared" && <SharedPage flash={flash} />}
           {section === "domains" && <DomainsPage flash={flash} />}
           {section === "audit" && <AuditPage />}
-          {section === "billing" && <BillingPage ov={ov.data} />}
+          {section === "billing" && <BillingPage ov={ov.data} reload={ov.load} flash={flash} />}
         </main>
       </div>
       {toast && (
@@ -196,7 +197,7 @@ export default function AdminApp({ section, build }: { section: Section; build: 
   );
 }
 
-type Ov = ReturnType<typeof useLoad<{ org: string; role: string; connected: boolean; db: boolean; domains: { name: string; ok: boolean; mailboxes: number }[]; mailboxes: number; storage: number; shared: number; activity: { at: string; actor: string; area: string; action: string }[] }>>;
+type Ov = ReturnType<typeof useLoad<{ org: string; status: string; plan: string | null; complimentaryUntil: string | null; role: string; connected: boolean; db: boolean; domains: { name: string; ok: boolean; mailboxes: number }[]; mailboxes: number; storage: number; shared: number; activity: { at: string; actor: string; area: string; action: string }[] }>>;
 
 function HomePage({ ov }: { ov: Ov }) {
   const d = ov.data;
@@ -223,6 +224,11 @@ function HomePage({ ov }: { ov: Ov }) {
         }
       />
       {ov.error && <Problem text={ov.error} retry={ov.load} />}
+      {d?.status === "closing" && (
+        <div role="status" className="rounded-[10px] border border-orange-line bg-orange-soft px-3.5 py-3 text-[13.5px] text-orange-text">
+          <b>This organization is closing.</b> Sending is stopped. Members can still sign in and export their mail until the domains are released, 30 days after closing. An Org Owner can reopen it from Plan and billing.
+        </div>
+      )}
       {d && !d.connected && <Problem text="The admin console is not connected to mailcow yet." />}
       {d && !d.db && <Problem text="The admin database is not connected yet." />}
       {d && (
@@ -267,11 +273,16 @@ function HomePage({ ov }: { ov: Ov }) {
             <p className="m-0 text-[13px] text-muted">A shared mailbox such as support@ has its own inbox. Members use it with their own sign-in.</p>
           </CardBox>
           <CardBox title="Plan and billing" icon={<Card size={18} />} action={<Link href="/admin/billing" className={btn}>Open</Link>}>
+            {/* The organization's real plan. Complimentary shows only when the Platform Owner granted it. */}
             <div className="flex items-center gap-2.5">
-              <b className="flex-1 text-[15px] font-semibold">Complimentary</b>
-              <Chip>No paywall</Chip>
+              <b className="flex-1 text-[15px] font-semibold">{d.plan || "No plan yet"}</b>
+              {d.complimentaryUntil ? <Chip tone="blue">Complimentary</Chip> : d.plan ? <Chip>{d.plan === "Internal" ? "Sentire" : "Paid"}</Chip> : <Chip tone="warn">Choose a plan</Chip>}
             </div>
-            <p className="m-0 text-[13px] text-muted">Plans, payment methods and invoices will live in Sentire Cloud.</p>
+            <p className="m-0 text-[13px] text-muted">
+              {d.complimentaryUntil
+                ? `Granted by Sentire until ${new Date(d.complimentaryUntil).toLocaleDateString("en-PH", { day: "numeric", month: "short", year: "numeric" })}.`
+                : "Plans, payment methods and invoices will live in Sentire Cloud."}
+            </p>
           </CardBox>
           <CardBox title="Recent activity" icon={<Log size={18} />} action={<Link href="/admin/audit" className={btn}>Audit log</Link>}>
             {d.activity.length ? (
@@ -294,7 +305,55 @@ function HomePage({ ov }: { ov: Ov }) {
 type Member = { email: string; name: string; role: string; active: boolean; owner: boolean };
 type Invite = { email: string; mailbox: string | null; role: string; invited_by: string; created_at: string; expires_at: string };
 
-function UsersPage({ flash }: { flash: (t: string) => void }) {
+function TransferOwner({ members, onClose, onDone }: { members: Member[]; onClose: () => void; onDone: () => void }) {
+  const [to, setTo] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  async function go() {
+    setBusy(true);
+    setError("");
+    try {
+      await api("/api/admin/owner", { method: "POST", body: JSON.stringify({ to }) });
+      onDone();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <Modal
+      title="Transfer ownership"
+      onClose={onClose}
+      footer={
+        <>
+          <button onClick={onClose} className={btn}>
+            Cancel
+          </button>
+          <button onClick={go} disabled={busy || !to} className={btnP}>
+            {busy ? "Transferring..." : "Transfer ownership"}
+          </button>
+        </>
+      }
+    >
+      {error && <div className="rounded-lg bg-orange-soft px-3 py-2 text-[13px] text-orange-text">{error}</div>}
+      <p className="m-0 text-sm text-ink-soft">The person you pick becomes Org Owner. You become Org Admin. Only an Org Owner can change Org Owners afterwards.</p>
+      <label className={lab}>
+        New Org Owner
+        <Dropdown
+          label="New Org Owner"
+          placeholder="Choose a member"
+          value={to || null}
+          onChange={setTo}
+          options={members.filter((m) => !m.owner && m.active).map((m) => ({ value: m.email, label: `${m.name || m.email} (${m.email})` }))}
+        />
+      </label>
+    </Modal>
+  );
+}
+
+function UsersPage({ flash, role }: { flash: (t: string) => void; role?: string }) {
+  const [transfer, setTransfer] = useState(false);
   const { data, error, load } = useLoad<{ members: Member[]; invites: Invite[] }>("/api/admin/members");
   const doms = useLoad<{ domains: string[] }>("/api/admin/mailboxes");
   const [tab, setTab] = useState<"Members" | "Invitations" | "Roles">("Members");
@@ -330,12 +389,28 @@ function UsersPage({ flash }: { flash: (t: string) => void }) {
         actions={
           <>
             <input aria-label="Search people" placeholder="Search people" value={q} onChange={(e) => setQ(e.target.value)} className={`${inp} w-[240px]`} />
+            {role === "Org Owner" && (
+              <button onClick={() => setTransfer(true)} className={btn}>
+                Transfer ownership
+              </button>
+            )}
             <button onClick={() => setInvite(true)} className={btnP}>
               <AddPerson size={16} /> Invite a member
             </button>
           </>
         }
       />
+      {transfer && (
+        <TransferOwner
+          members={data?.members || []}
+          onClose={() => setTransfer(false)}
+          onDone={() => {
+            setTransfer(false);
+            flash("Ownership transferred. You are now Org Admin.");
+            load();
+          }}
+        />
+      )}
       <div role="tablist" className="flex gap-1 border-b border-line">
         {(["Members", "Invitations", "Roles"] as const).map((t) => (
           <button key={t} role="tab" aria-selected={tab === t} onClick={() => setTab(t)} className={`px-3 py-2.5 text-sm ${tab === t ? "font-semibold shadow-[inset_0_-2px_0_#E8693A]" : "text-muted"}`}>
@@ -1151,19 +1226,35 @@ function Records({ checks }: { checks: Check[] }) {
 function ConnectDomain({ onClose, onDone, flash }: { onClose: () => void; onDone: () => void; flash: (t: string) => void }) {
   const [step, setStep] = useState(0);
   const [domain, setDomain] = useState("");
+  const [record, setRecord] = useState<{ type: string; name: string; value: string } | null>(null);
   const [checks, setChecks] = useState<Check[]>([]);
-  const [ready, setReady] = useState(false);
+  const [live, setLive] = useState(false);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const steps = ["Enter domain", "Check plan", "Add DNS records", "Verify", "Go live"];
-  async function add() {
+  const steps = ["Enter domain", "Prove it is yours", "Add DNS records", "Go live"];
+  async function start() {
     setBusy(true);
     setError("");
     try {
-      const r = await api<{ checks: Check[]; ready: boolean }>("/api/admin/domains", { method: "POST", body: JSON.stringify({ domain }) });
-      setChecks(r.checks);
-      setReady(r.ready);
-      setStep(r.ready ? 4 : 2);
+      const r = await api<{ domain: string; record: { type: string; name: string; value: string } }>("/api/admin/domains", { method: "POST", body: JSON.stringify({ domain, action: "start" }) });
+      setDomain(r.domain);
+      setRecord(r.record);
+      setStep(1);
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function prove() {
+    setBusy(true);
+    setError("");
+    try {
+      const r = await api<{ verified: boolean; checks?: Check[]; live?: boolean }>("/api/admin/domains", { method: "POST", body: JSON.stringify({ domain, action: "verify" }) });
+      if (!r.verified) return flash("The TXT record is not found yet. DNS changes can take up to an hour.");
+      setChecks(r.checks || []);
+      setLive(!!r.live);
+      setStep(r.live ? 3 : 2);
       onDone();
     } catch (e) {
       setError((e as Error).message);
@@ -1174,11 +1265,12 @@ function ConnectDomain({ onClose, onDone, flash }: { onClose: () => void; onDone
   async function verify() {
     setBusy(true);
     try {
-      const r = await api<{ checks: Check[]; ok: boolean }>(`/api/admin/domains?check=${encodeURIComponent(domain)}`);
+      const r = await api<{ checks: Check[]; ok: boolean; live: boolean }>(`/api/admin/domains?check=${encodeURIComponent(domain)}`);
       setChecks(r.checks);
-      setReady(r.ok);
-      setStep(r.ok ? 4 : 3);
-      if (!r.ok) flash("Some records are not found yet. DNS changes can take up to an hour.");
+      setLive(r.live);
+      setStep(r.live ? 3 : 2);
+      if (!r.live) flash("MX and SPF are not found yet. DNS changes can take up to an hour.");
+      else onDone();
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -1196,11 +1288,11 @@ function ConnectDomain({ onClose, onDone, flash }: { onClose: () => void; onDone
             <button onClick={onClose} className={btn}>
               Cancel
             </button>
-            <button onClick={add} disabled={busy || !domain.trim()} className={btnP}>
-              {busy ? "Adding..." : "Continue"}
+            <button onClick={start} disabled={busy || !domain.trim()} className={btnP}>
+              {busy ? "Checking..." : "Continue"}
             </button>
           </>
-        ) : step === 4 ? (
+        ) : step === 3 ? (
           <button onClick={onClose} className={btnP}>
             Done
           </button>
@@ -1209,8 +1301,8 @@ function ConnectDomain({ onClose, onDone, flash }: { onClose: () => void; onDone
             <button onClick={onClose} className={btn}>
               I&apos;ll finish later
             </button>
-            <button onClick={verify} disabled={busy} className={btnP}>
-              {busy ? "Checking..." : "Check records now"}
+            <button onClick={step === 1 ? prove : verify} disabled={busy} className={btnP}>
+              {busy ? "Checking..." : step === 1 ? "Check the TXT record" : "Check records now"}
             </button>
           </>
         )
@@ -1233,19 +1325,50 @@ function ConnectDomain({ onClose, onDone, flash }: { onClose: () => void; onDone
           <span className="text-[12.5px] font-normal text-muted">The domain must already be yours, at GoDaddy, Cloudflare or another DNS provider.</span>
         </label>
       )}
-      {step > 0 && (
+      {step === 1 && record && (
         <>
-          <div className="flex items-center gap-2.5 rounded-[10px] bg-[#E4F0E6] px-3 py-2.5 text-[13.5px] text-[#2C6B3A]">
-            <Shield size={16} /> Your plan includes your own domain.
+          <div>
+            <b className="text-[15px] font-semibold">Prove that {domain} is yours</b>
+            <p className="m-0 mt-1 text-[13px] text-muted">
+              Add this one record where your domain is managed. It only proves ownership; your mail keeps working as it does today. The first organization to add it owns the domain on MailTide.
+            </p>
           </div>
-          {step < 4 ? (
+          <div className="overflow-x-auto rounded-[10px] border border-line">
+            <table className="w-full border-collapse">
+              <thead>
+                <tr>
+                  <th className={th}>Type</th>
+                  <th className={th}>Name (Host)</th>
+                  <th className={th}>Value</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td className={td}>{record.type}</td>
+                  <td className={td}>
+                    <code>{record.name}</code>
+                  </td>
+                  <td className={`${td} break-all`}>
+                    <code>{record.value}</code>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </>
+      )}
+      {step >= 2 && (
+        <>
+          {step === 2 ? (
             <div>
               <b className="text-[15px] font-semibold">Add these records at your DNS provider for {domain}</b>
-              <p className="m-0 mt-1 text-[13px] text-muted">Copy each value into GoDaddy, Cloudflare or wherever your domain is managed, then click Check records now. Sentire finishes the sending setup once they check out.</p>
+              <p className="m-0 mt-1 text-[13px] text-muted">
+                {domain} is proved and added to your organization. Mail starts arriving in MailTide once MX and SPF are in place. Sentire finishes the sending setup.
+              </p>
             </div>
           ) : (
             <p className="m-0 text-sm">
-              <b>{domain} is ready.</b> {ready ? "Mail for this domain now arrives in MailTide. Create mailboxes for it under Mailboxes." : ""}
+              <b>{domain} is live.</b> {live ? "Mail for this domain now arrives in MailTide. Create mailboxes for it under Mailboxes." : ""}
             </p>
           )}
           <Records checks={checks} />
@@ -1329,23 +1452,92 @@ function AuditPage() {
   );
 }
 
-function BillingPage({ ov }: { ov: { mailboxes: number; storage: number; domains: unknown[] } | null }) {
+function CloseOrg({ org, onClose, onDone }: { org: string; onClose: () => void; onDone: () => void }) {
+  const [typed, setTyped] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  async function go() {
+    setBusy(true);
+    setError("");
+    try {
+      await api("/api/admin/close", { method: "POST", body: JSON.stringify({ confirm: typed }) });
+      onDone();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <Modal
+      title="Close the organization"
+      onClose={onClose}
+      footer={
+        <>
+          <button onClick={onClose} className={btn}>
+            Cancel
+          </button>
+          <button onClick={go} disabled={busy || typed.trim() !== org} className="inline-flex h-9 items-center rounded-lg bg-[#B3261E] px-3.5 text-[13.5px] font-semibold text-white disabled:opacity-50">
+            {busy ? "Closing..." : "Close organization"}
+          </button>
+        </>
+      }
+    >
+      {error && <div className="rounded-lg bg-orange-soft px-3 py-2 text-[13px] text-orange-text">{error}</div>}
+      <ul className="m-0 pl-5 text-sm leading-7 text-ink-soft">
+        <li>Sending stops for every mailbox at once.</li>
+        <li>For 30 days members can still sign in and export their mail. You can reopen the organization during that time.</li>
+        <li>After 30 days the domains are released: mail to them no longer arrives in MailTide, and they can be connected again.</li>
+      </ul>
+      <label className={lab}>
+        Type {org} to confirm
+        <input value={typed} onChange={(e) => setTyped(e.target.value)} className={inp} />
+      </label>
+    </Modal>
+  );
+}
+
+function BillingPage({
+  ov,
+  reload,
+  flash,
+}: {
+  ov: { org: string; status: string; role: string; plan: string | null; complimentaryUntil: string | null; mailboxes: number; storage: number; domains: unknown[] } | null;
+  reload: () => void;
+  flash: (t: string) => void;
+}) {
+  const [closing, setClosing] = useState(false);
   const row = (l: string, v: React.ReactNode) => (
     <div className="flex justify-between gap-2.5 border-b border-line-faint py-2 text-[13.5px] last:border-b-0">
       <span>{l}</span>
       <span className="text-muted">{v}</span>
     </div>
   );
+  async function reopen() {
+    try {
+      await api("/api/admin/close", { method: "DELETE" });
+      flash("Organization reopened. Sending is on again.");
+      reload();
+    } catch (e) {
+      flash((e as Error).message);
+    }
+  }
   return (
     <>
       <Header title="Plan and billing" sub="A summary. Plans, payment methods and invoices will be managed in Sentire Cloud." />
       <div className="grid gap-4" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(340px, 1fr))" }}>
         <CardBox title="Current plan" icon={<Card size={18} />}>
           <div className="flex items-center gap-2.5">
-            <b className="flex-1 font-head text-[22px] font-semibold">Complimentary</b>
-            <Chip>No paywall</Chip>
+            <b className="flex-1 font-head text-[22px] font-semibold">{ov?.plan || "No plan yet"}</b>
+            {ov?.complimentaryUntil ? <Chip tone="blue">Complimentary</Chip> : ov?.plan ? <Chip>{ov.plan === "Internal" ? "Sentire" : "Paid"}</Chip> : <Chip tone="warn">Choose a plan</Chip>}
           </div>
-          <p className="m-0 text-[13.5px] text-muted">Granted by Sentire. No end date.</p>
+          <p className="m-0 text-[13.5px] text-muted">
+            {ov?.complimentaryUntil
+              ? `Given by Sentire until ${new Date(ov.complimentaryUntil).toLocaleDateString("en-PH", { day: "numeric", month: "short", year: "numeric" })}. Sentire tells you 14 days before it ends.`
+              : ov?.plan === "Internal"
+                ? "Sentire's own organization."
+                : "Payment opens with Sentire Cloud billing."}
+          </p>
         </CardBox>
         <CardBox title="Usage" icon={<Mail size={18} />}>
           {row("Mailboxes", ov?.mailboxes ?? "...")}
@@ -1383,6 +1575,36 @@ function BillingPage({ ov }: { ov: { mailboxes: number; storage: number; domains
       <CardBox title="Invoices" icon={<Log size={18} />}>
         <p className="m-0 text-sm text-muted">No invoices. Complimentary plans are not billed. Paid organizations will see their invoices here, in BIR format.</p>
       </CardBox>
+      {ov?.role === "Org Owner" && ov.plan !== "Internal" && (
+        <CardBox title={ov.status === "closing" ? "This organization is closing" : "Close the organization"} icon={<Shield size={18} />}>
+          {ov.status === "closing" ? (
+            <>
+              <p className="m-0 text-sm text-ink-soft">Sending is stopped. The domains are released 30 days after closing. You can reopen it until then.</p>
+              <button onClick={reopen} className={`${btn} w-fit`}>
+                Reopen the organization
+              </button>
+            </>
+          ) : (
+            <>
+              <p className="m-0 text-sm text-ink-soft">Stops sending at once, keeps mail available for 30 days for export, then releases the domains.</p>
+              <button onClick={() => setClosing(true)} className={`${btn} w-fit text-[#B3261E]`}>
+                Close organization
+              </button>
+            </>
+          )}
+        </CardBox>
+      )}
+      {closing && ov && (
+        <CloseOrg
+          org={ov.org}
+          onClose={() => setClosing(false)}
+          onDone={() => {
+            setClosing(false);
+            flash("The organization is closing. Sending is stopped.");
+            reload();
+          }}
+        />
+      )}
     </>
   );
 }

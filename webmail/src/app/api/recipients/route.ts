@@ -21,7 +21,9 @@ async function fromContacts(user: Creds): Promise<Suggestion[]> {
 async function fromOrg(user: Creds): Promise<Suggestion[]> {
   if (!hasMailcow()) return [];
   const out: Suggestion[] = [];
-  for (const d of orgOf(user.email).domains) {
+  const org = await orgOf(user.email);
+  if (!org) return out; // personal accounts never see a directory
+  for (const d of org.domains) {
     const boxes = await mailcow.mailboxes(d).catch(() => []);
     for (const b of boxes) if (String(b.active) === "1") out.push({ name: b.name || "", address: b.username, source: "org" });
   }

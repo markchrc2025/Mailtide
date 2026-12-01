@@ -64,8 +64,14 @@ export const mailcow = {
     call("add/mailbox", { local_part: m.local_part, domain: m.domain, name: m.name, password: m.password, password2: m.password, quota: String(m.quotaMb), active: "1", force_pw_update: "0" }),
   editMailbox: (username: string, attr: Record<string, unknown>) => call("edit/mailbox", { items: [username], attr }),
   deleteMailbox: (username: string) => call("delete/mailbox", [username]),
+  /** Per-mailbox sending limit, for example 20 a day (frame s, m, h or d). */
+  rateLimit: (username: string, value: number, frame: "s" | "m" | "h" | "d") =>
+    call("edit/rl-mbox", { items: [username], attr: { rl_value: String(value), rl_frame: frame } }),
   addAlias: (address: string, goto: string) => call("add/alias", { address, goto, active: "1" }),
   deleteAlias: (id: number) => call("delete/alias", [String(id)]),
-  addDomain: (domain: string, description: string) =>
-    call("add/domain", { domain, description, aliases: "400", mailboxes: "50", defquota: "5120", maxquota: "10240", quota: "51200", active: "1", backupmx: "0", relay_all_recipients: "0", restart_sogo: "10" }),
+  /** active false: the mail server does not take mail for it yet (until its DNS points here). */
+  addDomain: (domain: string, description: string, active = true) =>
+    call("add/domain", { domain, description, aliases: "400", mailboxes: "50", defquota: "5120", maxquota: "10240", quota: "51200", active: active ? "1" : "0", backupmx: "0", relay_all_recipients: "0", restart_sogo: "10" }),
+  editDomain: (domain: string, attr: Record<string, unknown>) => call("edit/domain", { items: [domain], attr }),
+  addDkim: (domain: string) => call("add/dkim", { domains: domain, dkim_selector: "dkim", key_size: 2048 }),
 };

@@ -4,11 +4,11 @@ import type { SignatureData } from "@/lib/compose";
 import { Close, Contacts, Mail } from "./Icons";
 import { SignaturePanel } from "./SignatureSettings";
 
-export type SettingsPage = "signatures" | "layout";
+export type SettingsPage = "signatures" | "layout" | "domains";
 type Toggle = { label: string; hint: string; on: boolean; set: (v: boolean) => void };
 
 const TREE: { key: string; label: string; icon: React.ReactNode; pages: { key: SettingsPage; label: string }[] }[] = [
-  { key: "account", label: "Account", icon: <Contacts size={17} />, pages: [{ key: "signatures", label: "Signatures" }] },
+  { key: "account", label: "Account", icon: <Contacts size={17} />, pages: [{ key: "signatures", label: "Signatures" }, { key: "domains", label: "Your domains" }] },
   { key: "mail", label: "Mail", icon: <Mail size={17} />, pages: [{ key: "layout", label: "Layout" }] },
 ];
 
@@ -74,6 +74,16 @@ export default function SettingsModal({
           </div>
           <div className="scroll-thin min-h-0 flex-1 overflow-y-auto px-6 py-5">
             {page === "signatures" && <SignaturePanel email={email} onChanged={onSignatures} />}
+            {page === "domains" && (
+              <div className="flex max-w-[640px] flex-col gap-3">
+                <p className="m-0 text-sm leading-relaxed text-ink-soft">
+                  Mail on your own domain, for you and your team. Connecting a domain creates an organization for it, with you as Org Owner. Your personal mailbox stays as it is. If your mailbox already belongs to an organization, its admins add domains in the Admin Console.
+                </p>
+                <a href="/connect" className="inline-flex h-10 w-fit items-center rounded-[9px] bg-orange px-4 text-sm font-semibold text-white no-underline hover:bg-orange-press">
+                  Connect your domain
+                </a>
+              </div>
+            )}
             {page === "layout" && (
               <div className="flex max-w-[640px] flex-col gap-3">
                 {layout.map((t) => (

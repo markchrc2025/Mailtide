@@ -2,7 +2,7 @@ import { z } from "zod";
 import { fail, json } from "@/lib/http";
 import { q, hasDb } from "@/lib/db";
 import { mailcow } from "@/lib/mailcow";
-import { audit } from "@/lib/org";
+import { audit, forgetOrgs, orgById } from "@/lib/org";
 import { adminFail } from "@/lib/adminhttp";
 
 export const dynamic = "force-dynamic";
@@ -18,7 +18,8 @@ async function find(token: string) {
 export async function GET(req: Request) {
   const inv = await find(new URL(req.url).searchParams.get("t") || "").catch(() => null);
   if (!inv) return fail("This invitation has expired or was already used.", 404);
-  return json({ org: inv.org, email: inv.email, mailbox: inv.mailbox, role: inv.role, invitedBy: inv.invited_by });
+  const org = await orgById(inv.org).catch(() => null);
+  return json({ org: org?.name || inv.org, email: inv.email, mailbox: inv.mailbox, role: inv.role, invitedBy: inv.invited_by });
 }
 
 const Body = z.object({ t: z.string().min(10), password: z.string().min(10).max(128).optional() });
@@ -36,6 +37,7 @@ export async function POST(req: Request) {
       await q("insert into roles (org, member, role) values ($1, $2, $3) on conflict (org, member) do update set role = excluded.role", [inv.org, (inv.mailbox || inv.email).toLowerCase(), inv.role]);
     }
     await audit(inv.org, inv.mailbox || inv.email, "Members", `Accepted the invitation as ${inv.role}`);
+    forgetOrgs();
     return json({ ok: true, mailbox: inv.mailbox });
   } catch (e) {
     return adminFail(e);

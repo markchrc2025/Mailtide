@@ -45,7 +45,7 @@ export const POST = adminRoute(async ({ user, org, role }, req: Request) => {
     });
     for (const email of b.emails) {
       const token = randomBytes(24).toString("base64url");
-      await q("insert into invites (token, org, email, mailbox, role, invited_by, expires_at) values ($1,$2,$3,$4,$5,$6, now() + interval '7 days')", [token, org.name, email.toLowerCase(), mailbox, b.role, user.email]);
+      await q("insert into invites (token, org, email, mailbox, role, invited_by, expires_at) values ($1,$2,$3,$4,$5,$6, now() + interval '7 days')", [token, org.id, email.toLowerCase(), mailbox, b.role, user.email]);
       const link = `${APP_URL}/welcome?t=${token}`;
       await transport.sendMail({
         from: user.name ? { name: user.name, address: user.email } : user.email,
@@ -59,7 +59,7 @@ export const POST = adminRoute(async ({ user, org, role }, req: Request) => {
         ].join("\n"),
         headers: { "X-Mailer": "MailTide by Sentire" },
       });
-      await audit(org.name, user.email, "Members", `Invited ${email} as ${b.role}${mailbox ? ` with mailbox ${mailbox}` : ""}`);
+      await audit(org.id, user.email, "Members", `Invited ${email} as ${b.role}${mailbox ? ` with mailbox ${mailbox}` : ""}`);
     }
     return json({ ok: true, mailbox });
   } catch (e) {

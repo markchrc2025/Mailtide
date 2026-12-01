@@ -1,9 +1,15 @@
 import { authed, json } from "@/lib/http";
-import { config } from "@/lib/config";
-import { isAdminRole, roleOf } from "@/lib/org";
+import { isAdminRole, orgOf, roleOf, staffRole } from "@/lib/org";
 
 export const GET = authed(async (user) => {
-  const domain = user.email.split("@")[1]?.toLowerCase() || "";
-  const role = await roleOf(user.email);
-  return json({ email: user.email, name: user.name ?? null, role, admin: isAdminRole(role), org: config.orgNames[domain] || domain });
+  const [org, role, staff] = await Promise.all([orgOf(user.email), roleOf(user.email), staffRole(user.email)]);
+  return json({
+    email: user.email,
+    name: user.name ?? null,
+    role,
+    admin: isAdminRole(role),
+    staff,
+    personal: !org,
+    org: org?.name ?? null,
+  });
 });

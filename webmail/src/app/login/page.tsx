@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/session";
 import { config } from "@/lib/config";
+import { signupOpen } from "@/lib/personal";
 import LoginForm from "@/components/LoginForm";
 import { Brand } from "@/components/Logo";
 
@@ -12,9 +13,11 @@ const FEATURES = [
   ["Hosted locally", "Your data on Sentire servers"],
 ];
 
-export default async function LoginPage({ searchParams }: { searchParams: Promise<{ expired?: string }> }) {
+export default async function LoginPage({ searchParams }: { searchParams: Promise<{ expired?: string; confirm?: string }> }) {
   if (await requireUser()) redirect("/mail");
-  const { expired } = await searchParams;
+  const { expired, confirm } = await searchParams;
+  const note =
+    confirm === "ok" ? "Recovery email confirmed. Your mailbox can send now." : confirm === "used" ? "This link was already used." : confirm ? "That link is not valid. Sign in and ask for a new one." : "";
   return (
     <div className="flex min-h-screen flex-wrap">
       <section
@@ -44,7 +47,13 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
         <div className="espresso rounded-2xl p-3 md:hidden">
           <Brand tagline="Sentire's native mail" />
         </div>
+        {note && <div className="w-full max-w-[400px] rounded-[10px] border border-line bg-white px-3.5 py-2.5 text-[13px] text-ink-soft">{note}</div>}
         <LoginForm expired={expired === "1"} hint={config.domainHint} />
+        {signupOpen() && (
+          <a href="/signup" className="text-[13.5px]">
+            No mailbox yet? Create a free one
+          </a>
+        )}
       </section>
     </div>
   );

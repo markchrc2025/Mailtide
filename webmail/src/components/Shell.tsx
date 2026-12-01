@@ -35,7 +35,7 @@ export type SearchProps = {
   placeholder?: string;
 };
 
-type Me = { email: string; name?: string; admin?: boolean; org?: string };
+type Me = { email: string; name?: string; admin?: boolean; org?: string | null; personal?: boolean; staff?: string | null };
 
 export function Tile({ app, size = 44 }: { app: string; size?: number }) {
   return (
@@ -205,6 +205,32 @@ export function TopBar({
               );
             })}
           </div>
+          {me?.personal && (
+            <>
+              <div className="my-3.5 h-px bg-line" />
+              <span className="text-xs font-semibold uppercase tracking-[.06em] text-muted">Your own domain</span>
+              <Link href="/connect" onClick={close} className="mt-2.5 flex items-center gap-3 rounded-xl border border-dashed border-line-strong px-3 py-2.5 text-ink no-underline hover:bg-paper">
+                <span className="flex h-10 w-10 items-center justify-center rounded-[10px] bg-sand text-ink-soft">
+                  <Shield size={20} />
+                </span>
+                <span className="flex flex-1 flex-col leading-snug">
+                  <b className="text-sm font-semibold">Connect your domain</b>
+                  <span className="text-[12.5px] text-muted">Get name@yourcompany.com and invite your team</span>
+                </span>
+              </Link>
+            </>
+          )}
+          {me?.staff && (
+            <Link href="/platform" onClick={close} className="mt-2.5 flex items-center gap-3 rounded-xl border border-line px-3 py-2.5 text-ink no-underline hover:bg-paper">
+              <span className="flex h-10 w-10 items-center justify-center rounded-[10px] bg-[#DDE7F3] text-[#2F5B8A]">
+                <Shield size={20} />
+              </span>
+              <span className="flex flex-1 flex-col leading-snug">
+                <b className="text-sm font-semibold">Platform</b>
+                <span className="text-[12.5px] text-muted">Organizations, Complimentary plans, personal accounts</span>
+              </span>
+            </Link>
+          )}
           {me?.admin && ADMIN_CONSOLE_READY && (
             <>
               <div className="my-3.5 h-px bg-line" />
@@ -226,7 +252,7 @@ export function TopBar({
       {panel === "account" && (
         <div role="dialog" aria-label="Account" className="absolute right-0 top-[52px] w-[440px] max-w-[100vw] overflow-hidden rounded-bl-2xl bg-white text-ink shadow-[0_18px_48px_rgba(46,36,28,.22)]">
           <div className="flex items-center gap-3 px-[18px] pb-1 pt-3.5">
-            <span className="flex-1 truncate text-sm text-ink-soft">{me?.org || email.split("@")[1] || ""}</span>
+            <span className="flex-1 truncate text-sm text-ink-soft">{me?.personal ? "Personal" : me?.org || email.split("@")[1] || ""}</span>
             <button onClick={() => signOut()} className="text-sm font-semibold text-orange-text hover:underline">
               Sign out
             </button>

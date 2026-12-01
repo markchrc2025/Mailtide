@@ -174,3 +174,34 @@ test("mailparser's folded priority header reads as importance", async () => {
     assert.equal(importanceOf(String(p.headers.get("priority") ?? p.headers.get("importance") ?? ""), String(p.headers.get("x-priority") ?? "")), want);
   }
 });
+
+test("personal addresses: reserved names, shape and look-alikes are refused", async () => {
+  const { localProblem } = await import("../src/lib/names.ts");
+  for (const ok of ["ana.reyes", "ben2", "maria.santos.88"]) assert.equal(localProblem(ok), null, ok);
+  for (const bad of ["admin", "support", "no.reply", "sentire.team", "mailtide1", "ab", ".ana", "ana.", "ana..reyes", "ana_reyes", "12345", "x".repeat(33)])
+    assert.notEqual(localProblem(bad), null, bad);
+});
+
+test("connect a domain: shape, registry endings, shared and Sentire domains", async () => {
+  const { domainShapeProblem } = await import("../src/lib/domainrules.ts");
+  const shared = ["mail.sentire.solutions"], sentire = ["sentire.solutions"];
+  for (const ok of ["reyesbakery.ph", "mcrctas.com", "shop.example.com.ph"]) assert.equal(domainShapeProblem(ok, shared, sentire), null, ok);
+  for (const bad of ["co.uk", "com.ph", "https://x.com", "x", "-a.com", "mail.sentire.solutions", "a.mail.sentire.solutions", "sentire.solutions", "mx.sentire.solutions"])
+    assert.notEqual(domainShapeProblem(bad, shared, sentire), null, bad);
+});
+
+test("Sentire Cloud: signature check matches Cloud's signBody, states and roles map as decided", async () => {
+  const { createHmac } = await import("node:crypto");
+  const { verifyCloudSignature, mailBehaviour, roleFromCloud, mailLimits } = await import("../src/lib/cloudmap.ts");
+  const body = JSON.stringify({ specversion: "sentire.event.v1", type: "account.entitlement.changed", data: { state: "ACTIVE" } });
+  const t = 1796100000;
+  const sig = `t=${t},v1=${createHmac("sha256", "s3cret").update(`${t}.${body}`).digest("hex")}`;
+  assert.equal(verifyCloudSignature(["old", "s3cret"], sig, body, t + 10), true);
+  assert.equal(verifyCloudSignature(["s3cret"], sig, body + " ", t + 10), false);
+  assert.equal(verifyCloudSignature(["s3cret"], sig, body, t + 301), false);
+  assert.equal(verifyCloudSignature(["nope"], sig, body, t), false);
+  assert.equal(verifyCloudSignature(["s3cret"], null, body, t), false);
+  assert.deepEqual([mailBehaviour("ACTIVE").sending, mailBehaviour("READ_ONLY").sending, mailBehaviour("READ_ONLY").receiving, mailBehaviour("OFF").sending], [true, false, true, false]);
+  assert.deepEqual(["OWNER", "ADMIN", "BILLING", "MEMBER"].map((r) => roleFromCloud(r as never)), ["Org Owner", "Org Admin", "Billing Manager", "Member"]);
+  assert.deepEqual(mailLimits({ "mail.storage_gb_per_mailbox": 10, "mail.send_per_hour": 100 }), { quotaMb: 10240, sendPerHour: 100, maxMailboxes: null });
+});
