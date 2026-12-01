@@ -39,7 +39,7 @@ export const POST = adminRoute(async ({ user, org }, req: Request) => {
     const exists = (await mailcow.domains()).some((d) => d.domain_name === domain);
     if (!exists) {
       await mailcow.addDomain(domain, `${org.name} (added in MailTide admin)`);
-      await audit(org.name, user.email, "Domains", `Domain ${domain} added; waiting for DNS records`);
+      await audit(org.id, user.email, "Domains", `Domain ${domain} added; waiting for DNS records`);
     } else if (!org.domains.includes(domain)) {
       return fail("That domain is already on MailTide under another organization.", 409);
     }

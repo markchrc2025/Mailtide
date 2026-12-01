@@ -1,17 +1,16 @@
 import { z } from "zod";
 import { fail, json } from "@/lib/http";
-import { adminRoute, audit } from "@/lib/org";
+import { adminRoute, audit, roleOf } from "@/lib/org";
 import { mailcow } from "@/lib/mailcow";
 import { hasDb, q } from "@/lib/db";
 import { strongPassword } from "@/lib/secret";
-import { config } from "@/lib/config";
 import { adminFail } from "@/lib/adminhttp";
 
 export const dynamic = "force-dynamic";
 
 export const GET = adminRoute(async ({ org }) => {
   try {
-    const shared = hasDb() ? (await q<{ address: string }>("select address from shared_mailboxes where org = $1", [org.name])).map((r) => r.address) : [];
+    const shared = hasDb() ? (await q<{ address: string }>("select address from shared_mailboxes where org = $1", [org.id])).map((r) => r.address) : [];
     const boxes = (await Promise.all(org.domains.map((d) => mailcow.mailboxes(d)))).flat();
     return json({
       domains: org.domains,
@@ -46,7 +45,7 @@ export const POST = adminRoute(async ({ user, org }, req: Request) => {
   if (!org.domains.includes(b.domain)) return fail("Pick one of your organization's domains.", 403);
   try {
     await mailcow.addMailbox({ local_part: b.local.toLowerCase(), domain: b.domain, name: b.name || b.local, password: b.password, quotaMb: Math.round(b.quotaGb * 1024) });
-    await audit(org.name, user.email, "Mailboxes", `Mailbox ${b.local.toLowerCase()}@${b.domain} created`);
+    await audit(org.id, user.email, "Mailboxes", `Mailbox ${b.local.toLowerCase()}@${b.domain} created`);
     return json({ ok: true });
   } catch (e) {
     return adminFail(e);
@@ -67,7 +66,7 @@ export const PATCH = adminRoute(async ({ user, org }, req: Request) => {
   if (!p.success) return fail("Check the mailbox changes.");
   const b = p.data;
   if (!org.domains.includes(b.email.split("@")[1])) return fail("That mailbox is not in your organization.", 403);
-  if (b.active === false && config.adminEmails.includes(b.email.toLowerCase())) return fail("You can't suspend an Org Owner's mailbox.", 403);
+  if (b.active === false && (await roleOf(b.email)) === "Org Owner") return fail("You can't suspend an Org Owner's mailbox.", 403);
   try {
     const attr: Record<string, unknown> = {};
     if (b.name !== undefined) attr.name = b.name;
@@ -85,7 +84,7 @@ export const PATCH = adminRoute(async ({ user, org }, req: Request) => {
     }
     await mailcow.editMailbox(b.email, attr);
     const what = [b.name !== undefined && "name", b.quotaGb !== undefined && `storage ${b.quotaGb} GB`, b.active !== undefined && (b.active ? "reactivated" : "suspended"), (b.password || b.resetPassword) && "password reset"].filter(Boolean).join(", ");
-    await audit(org.name, user.email, "Mailboxes", `Mailbox ${b.email} changed: ${what}`);
+    await audit(org.id, user.email, "Mailboxes", `Mailbox ${b.email} changed: ${what}`);
     return json({ ok: true, tempPassword: temp });
   } catch (e) {
     return adminFail(e);
@@ -95,11 +94,11 @@ export const PATCH = adminRoute(async ({ user, org }, req: Request) => {
 export const DELETE = adminRoute(async ({ user, org }, req: Request) => {
   const email = (new URL(req.url).searchParams.get("email") || "").toLowerCase();
   if (!org.domains.includes(email.split("@")[1] || "")) return fail("That mailbox is not in your organization.", 403);
-  if (config.adminEmails.includes(email) || email === user.email.toLowerCase()) return fail("You can't delete this mailbox here.", 403);
+  if ((await roleOf(email)) === "Org Owner" || email === user.email.toLowerCase()) return fail("You can't delete this mailbox here.", 403);
   try {
     await mailcow.deleteMailbox(email);
     if (hasDb()) await q("delete from shared_mailboxes where address = $1", [email]);
-    await audit(org.name, user.email, "Mailboxes", `Mailbox ${email} deleted`);
+    await audit(org.id, user.email, "Mailboxes", `Mailbox ${email} deleted`);
     return json({ ok: true });
   } catch (e) {
     return adminFail(e);

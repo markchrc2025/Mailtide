@@ -15,7 +15,7 @@ const Options = z.object({ saveSent: z.boolean().default(true), showReplying: z.
 export const GET = adminRoute(async ({ org }) => {
   if (!hasDb()) return json({ shared: [] });
   try {
-    const boxes = await q<{ address: string; name: string; options: unknown; created_at: string }>("select address, name, options, created_at from shared_mailboxes where org = $1 order by name", [org.name]);
+    const boxes = await q<{ address: string; name: string; options: unknown; created_at: string }>("select address, name, options, created_at from shared_mailboxes where org = $1 order by name", [org.id]);
     const members = await q<{ address: string; member: string; access: string }>("select address, member, access from shared_members where address = any($1)", [boxes.map((b) => b.address)]);
     return json({ shared: boxes.map((b) => ({ ...b, members: members.filter((m) => m.address === b.address).map((m) => ({ email: m.member, access: m.access })) })) });
   } catch (e) {
@@ -50,9 +50,9 @@ export const POST = adminRoute(async ({ user, org }, req: Request) => {
   try {
     const password = strongPassword();
     await mailcow.addMailbox({ local_part: b.local.toLowerCase(), domain: b.domain, name: b.name, password, quotaMb: 5120 });
-    await q("insert into shared_mailboxes (address, org, name, secret, options) values ($1,$2,$3,$4,$5)", [address, org.name, b.name, seal(password), JSON.stringify(b.options)]);
+    await q("insert into shared_mailboxes (address, org, name, secret, options) values ($1,$2,$3,$4,$5)", [address, org.id, b.name, seal(password), JSON.stringify(b.options)]);
     await setMembers(address, b.members);
-    await audit(org.name, user.email, "Shared mailboxes", `Shared mailbox ${address} created; ${b.members.length} member(s)`);
+    await audit(org.id, user.email, "Shared mailboxes", `Shared mailbox ${address} created; ${b.members.length} member(s)`);
     return json({ ok: true, address });
   } catch (e) {
     return adminFail(e);
@@ -66,7 +66,7 @@ export const PATCH = adminRoute(async ({ user, org }, req: Request) => {
   if (!p.success) return fail("Check the changes.");
   const b = p.data;
   try {
-    const own = await q("select 1 from shared_mailboxes where address = $1 and org = $2", [b.address, org.name]);
+    const own = await q("select 1 from shared_mailboxes where address = $1 and org = $2", [b.address, org.id]);
     if (!own.length) return fail("That shared mailbox is not in your organization.", 403);
     if (b.members && b.members.some((m) => !org.domains.includes(m.email.split("@")[1]))) return fail("Members must be people in your organization.", 403);
     if (b.name) {
@@ -75,7 +75,7 @@ export const PATCH = adminRoute(async ({ user, org }, req: Request) => {
     }
     if (b.options) await q("update shared_mailboxes set options = $2 where address = $1", [b.address, JSON.stringify(b.options)]);
     if (b.members) await setMembers(b.address, b.members);
-    await audit(org.name, user.email, "Shared mailboxes", `Shared mailbox ${b.address} changed${b.members ? `; ${b.members.length} member(s)` : ""}`);
+    await audit(org.id, user.email, "Shared mailboxes", `Shared mailbox ${b.address} changed${b.members ? `; ${b.members.length} member(s)` : ""}`);
     return json({ ok: true });
   } catch (e) {
     return adminFail(e);

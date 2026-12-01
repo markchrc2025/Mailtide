@@ -146,7 +146,7 @@ export default function AdminApp({ section, build }: { section: Section; build: 
     setToast(t);
     window.setTimeout(() => setToast(""), 4000);
   };
-  const ov = useLoad<{ org: string; role: string; connected: boolean; db: boolean; domains: { name: string; ok: boolean; mailboxes: number }[]; mailboxes: number; storage: number; shared: number; activity: { at: string; actor: string; area: string; action: string }[] }>(
+  const ov = useLoad<{ org: string; plan: string | null; complimentaryUntil: string | null; role: string; connected: boolean; db: boolean; domains: { name: string; ok: boolean; mailboxes: number }[]; mailboxes: number; storage: number; shared: number; activity: { at: string; actor: string; area: string; action: string }[] }>(
     "/api/admin/overview",
   );
 
@@ -196,7 +196,7 @@ export default function AdminApp({ section, build }: { section: Section; build: 
   );
 }
 
-type Ov = ReturnType<typeof useLoad<{ org: string; role: string; connected: boolean; db: boolean; domains: { name: string; ok: boolean; mailboxes: number }[]; mailboxes: number; storage: number; shared: number; activity: { at: string; actor: string; area: string; action: string }[] }>>;
+type Ov = ReturnType<typeof useLoad<{ org: string; plan: string | null; complimentaryUntil: string | null; role: string; connected: boolean; db: boolean; domains: { name: string; ok: boolean; mailboxes: number }[]; mailboxes: number; storage: number; shared: number; activity: { at: string; actor: string; area: string; action: string }[] }>>;
 
 function HomePage({ ov }: { ov: Ov }) {
   const d = ov.data;
@@ -267,11 +267,16 @@ function HomePage({ ov }: { ov: Ov }) {
             <p className="m-0 text-[13px] text-muted">A shared mailbox such as support@ has its own inbox. Members use it with their own sign-in.</p>
           </CardBox>
           <CardBox title="Plan and billing" icon={<Card size={18} />} action={<Link href="/admin/billing" className={btn}>Open</Link>}>
+            {/* The organization's real plan. Complimentary shows only when the Platform Owner granted it. */}
             <div className="flex items-center gap-2.5">
-              <b className="flex-1 text-[15px] font-semibold">Complimentary</b>
-              <Chip>No paywall</Chip>
+              <b className="flex-1 text-[15px] font-semibold">{d.plan || "No plan yet"}</b>
+              {d.complimentaryUntil ? <Chip tone="blue">Complimentary</Chip> : d.plan ? <Chip>{d.plan === "Internal" ? "Sentire" : "Paid"}</Chip> : <Chip tone="warn">Choose a plan</Chip>}
             </div>
-            <p className="m-0 text-[13px] text-muted">Plans, payment methods and invoices will live in Sentire Cloud.</p>
+            <p className="m-0 text-[13px] text-muted">
+              {d.complimentaryUntil
+                ? `Granted by Sentire until ${new Date(d.complimentaryUntil).toLocaleDateString("en-PH", { day: "numeric", month: "short", year: "numeric" })}.`
+                : "Plans, payment methods and invoices will live in Sentire Cloud."}
+            </p>
           </CardBox>
           <CardBox title="Recent activity" icon={<Log size={18} />} action={<Link href="/admin/audit" className={btn}>Audit log</Link>}>
             {d.activity.length ? (

@@ -81,14 +81,63 @@ create table if not exists signatures (
   created_at timestamptz not null default now()
 );
 create index if not exists signatures_owner on signatures (owner, mailbox);
--- O0 (1 Dec 2026): organizations the Platform Owner created get their Org Owner named directly.
-insert into roles (org, member, role)
-  values ('MCRC Tax and Accounting Services', 'christian.canlubo@mcrctas.com', 'Org Owner')
-  on conflict (org, member) do nothing;
+-- O1 (1 Dec 2026): organizations are records of their own, keyed by id.
+create table if not exists organizations (
+  id text primary key,
+  name text not null,
+  status text not null default 'active',
+  plan text,
+  complimentary_until date,
+  complimentary_reason text,
+  cloud_id text unique,
+  created_by text,
+  created_at timestamptz not null default now()
+);
+create table if not exists org_domains (
+  domain text primary key,
+  org_id text not null references organizations(id),
+  state text not null default 'pending',
+  verify_token text,
+  verified_at timestamptz,
+  live_at timestamptz,
+  released_at timestamptz,
+  created_by text,
+  created_at timestamptz not null default now()
+);
+create index if not exists org_domains_org on org_domains (org_id);
+create table if not exists platform_staff (
+  email text primary key,
+  role text not null,
+  added_at timestamptz not null default now()
+);
+insert into organizations (id, name, plan, created_by) values
+  ('sentire', 'Sentire Solutions', 'Internal', 'Platform Owner'),
+  ('mcrc', 'MCRC Tax and Accounting Services', null, 'Platform Owner')
+  on conflict (id) do nothing;
+insert into org_domains (domain, org_id, state, verified_at, live_at, created_by) values
+  ('sentire.solutions', 'sentire', 'live', now(), now(), 'Platform Owner'),
+  ('mailtide.sentire.solutions', 'sentire', 'live', now(), now(), 'Platform Owner'),
+  ('mcrctas.com', 'mcrc', 'verified', now(), null, 'Platform Owner'),
+  ('mail.mcrctas.com', 'mcrc', 'live', now(), now(), 'Platform Owner')
+  on conflict (domain) do nothing;
+insert into platform_staff (email, role) values ('crcanlubo@sentire.solutions', 'Platform Owner') on conflict (email) do nothing;
+-- Re-key rows that were keyed by organization name (before O1) to the organization's id.
+delete from roles r using roles s where r.org = 'Sentire Solutions' and s.org = 'sentire' and s.member = r.member;
+update roles set org = 'sentire' where org = 'Sentire Solutions';
+delete from roles r using roles s where r.org = 'MCRC Tax and Accounting Services' and s.org = 'mcrc' and s.member = r.member;
+update roles set org = 'mcrc' where org = 'MCRC Tax and Accounting Services';
+update invites set org = 'sentire' where org = 'Sentire Solutions';
+update invites set org = 'mcrc' where org = 'MCRC Tax and Accounting Services';
+update shared_mailboxes set org = 'sentire' where org = 'Sentire Solutions';
+update shared_mailboxes set org = 'mcrc' where org = 'MCRC Tax and Accounting Services';
+update audit set org = 'sentire' where org = 'Sentire Solutions';
+update audit set org = 'mcrc' where org = 'MCRC Tax and Accounting Services';
+-- Org Owners that used to come from the ADMIN_EMAILS setting, and O0's named owner of MCRC.
+insert into roles (org, member, role) values ('sentire', 'crcanlubo@sentire.solutions', 'Org Owner') on conflict (org, member) do nothing;
+insert into roles (org, member, role) values ('mcrc', 'christian.canlubo@mcrctas.com', 'Org Owner') on conflict (org, member) do nothing;
 insert into audit (org, actor, area, action, detail)
-  select 'MCRC Tax and Accounting Services', 'Platform Owner', 'Users and roles',
-         'Named Org Owner by the Platform Owner', '{"member":"christian.canlubo@mcrctas.com"}'::jsonb
-  where not exists (select 1 from audit where org = 'MCRC Tax and Accounting Services' and action = 'Named Org Owner by the Platform Owner');
+  select 'mcrc', 'Platform Owner', 'Users and roles', 'Named Org Owner by the Platform Owner', '{"member":"christian.canlubo@mcrctas.com"}'::jsonb
+  where not exists (select 1 from audit where org = 'mcrc' and action = 'Named Org Owner by the Platform Owner');
 create table if not exists signature_defaults (
   owner text not null,
   mailbox text not null,

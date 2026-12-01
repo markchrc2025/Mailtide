@@ -16,7 +16,7 @@ export const GET = adminRoute(async ({ org }, req: Request) => {
       `select at, actor, area, action from audit where org = $1 and at > now() - ($2 || ' days')::interval
        and ($3 = '' or area = $3) and ($4 = '' or action ilike '%' || $4 || '%' or actor ilike '%' || $4 || '%')
        order by at desc limit 500`,
-      [org.name, String(days), area, text],
+      [org.id, String(days), area, text],
     );
     if (u.searchParams.get("format") === "csv") {
       const esc = (v: unknown) => `"${String(v).replace(/"/g, '""')}"`;
