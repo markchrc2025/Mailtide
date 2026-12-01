@@ -147,6 +147,15 @@ create table if not exists org_domains (
 create index if not exists org_domains_org on org_domains (org_id);
 alter table organizations add column if not exists closing_at timestamptz;
 alter table organizations add column if not exists release_after timestamptz;
+-- O5 (1 Dec 2026): link to Sentire Cloud. Off until CLOUD_EVENT_SECRET is set.
+alter table organizations add column if not exists cloud_state text;
+alter table organizations add column if not exists cloud_version integer;
+create table if not exists cloud_events (
+  id text primary key,
+  type text not null,
+  organization text,
+  received_at timestamptz not null default now()
+);
 create table if not exists platform_staff (
   email text primary key,
   role text not null,

@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { api } from "@/lib/client";
 import { Dropdown } from "./Ribbon";
 
-type Org = { id: string; name: string; status: string; release_after: string | null; plan: string | null; complimentary_until: string | null; domains: { domain: string; state: string }[]; owners: string[] };
+type Org = { id: string; name: string; status: string; release_after: string | null; cloud_id: string | null; cloud_state: string | null; plan: string | null; complimentary_until: string | null; domains: { domain: string; state: string }[]; owners: string[] };
 type Grant = { id: number; email: string; plan: string; until: string; reason: string; granted_by: string; created_at: string; revoked_at: string | null; used_org: string | null; org_name: string | null };
 type Account = { email: string; name: string; recovery_email: string; confirmed_at: string | null; status: string; limit_stage: string; created_at: string };
 
@@ -27,6 +27,7 @@ export default function PlatformApp({ owner }: { owner: boolean }) {
   const [why, setWhy] = useState("");
   const [dispute, setDispute] = useState({ domain: "", org: "" });
   const [disputeRecord, setDisputeRecord] = useState("");
+  const [links, setLinks] = useState<Record<string, string>>({});
 
   async function load() {
     const [o, g, a] = await Promise.all([
@@ -151,6 +152,7 @@ export default function PlatformApp({ owner }: { owner: boolean }) {
                 <th className={th}>Domains</th>
                 <th className={th}>Org Owners</th>
                 <th className={th}>Plan</th>
+                <th className={th}>Sentire Cloud</th>
               </tr>
             </thead>
             <tbody>
@@ -173,6 +175,21 @@ export default function PlatformApp({ owner }: { owner: boolean }) {
                   <td className={td}>{o.owners.join(", ") || chip("None", "bg-orange-soft text-orange-text")}</td>
                   <td className={td}>
                     {o.plan || "No plan"} {o.complimentary_until ? chip(`Complimentary until ${day(o.complimentary_until)}`, "bg-[#DDE7F3] text-[#2F5B8A]") : null}
+                  </td>
+                  <td className={td}>
+                    {owner ? (
+                      <span className="flex items-center gap-1.5">
+                        <input aria-label={`Sentire Cloud id of ${o.name}`} className={`${inp} w-[170px]`} placeholder="Not linked" value={links[o.id] ?? o.cloud_id ?? ""} onChange={(e) => setLinks({ ...links, [o.id]: e.target.value })} />
+                        {(links[o.id] ?? o.cloud_id ?? "") !== (o.cloud_id ?? "") && (
+                          <button className={btn} disabled={busy} onClick={() => call("/api/platform/orgs", { method: "POST", body: JSON.stringify({ id: o.id, cloudId: links[o.id] }) }, "Sentire Cloud link saved.")}>
+                            Save
+                          </button>
+                        )}
+                      </span>
+                    ) : (
+                      o.cloud_id || "Not linked"
+                    )}
+                    {o.cloud_state && <div className="mt-1">{chip(o.cloud_state)}</div>}
                   </td>
                 </tr>
               ))}

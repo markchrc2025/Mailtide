@@ -189,3 +189,19 @@ test("connect a domain: shape, registry endings, shared and Sentire domains", as
   for (const bad of ["co.uk", "com.ph", "https://x.com", "x", "-a.com", "mail.sentire.solutions", "a.mail.sentire.solutions", "sentire.solutions", "mx.sentire.solutions"])
     assert.notEqual(domainShapeProblem(bad, shared, sentire), null, bad);
 });
+
+test("Sentire Cloud: signature check matches Cloud's signBody, states and roles map as decided", async () => {
+  const { createHmac } = await import("node:crypto");
+  const { verifyCloudSignature, mailBehaviour, roleFromCloud, mailLimits } = await import("../src/lib/cloudmap.ts");
+  const body = JSON.stringify({ specversion: "sentire.event.v1", type: "account.entitlement.changed", data: { state: "ACTIVE" } });
+  const t = 1796100000;
+  const sig = `t=${t},v1=${createHmac("sha256", "s3cret").update(`${t}.${body}`).digest("hex")}`;
+  assert.equal(verifyCloudSignature(["old", "s3cret"], sig, body, t + 10), true);
+  assert.equal(verifyCloudSignature(["s3cret"], sig, body + " ", t + 10), false);
+  assert.equal(verifyCloudSignature(["s3cret"], sig, body, t + 301), false);
+  assert.equal(verifyCloudSignature(["nope"], sig, body, t), false);
+  assert.equal(verifyCloudSignature(["s3cret"], null, body, t), false);
+  assert.deepEqual([mailBehaviour("ACTIVE").sending, mailBehaviour("READ_ONLY").sending, mailBehaviour("READ_ONLY").receiving, mailBehaviour("OFF").sending], [true, false, true, false]);
+  assert.deepEqual(["OWNER", "ADMIN", "BILLING", "MEMBER"].map((r) => roleFromCloud(r as never)), ["Org Owner", "Org Admin", "Billing Manager", "Member"]);
+  assert.deepEqual(mailLimits({ "mail.storage_gb_per_mailbox": 10, "mail.send_per_hour": 100 }), { quotaMb: 10240, sendPerHour: 100, maxMailboxes: null });
+});
