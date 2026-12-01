@@ -692,6 +692,9 @@ export function SyncPage({ email }: { email: string }) {
 
 // ---- Account: storage, categories, templates --------------------------------
 
+// Folder names as people know them: the server calls the Inbox "INBOX".
+const folderLabel = (f: { name: string; role: string }) => (f.role === "inbox" ? "Inbox" : f.name);
+
 type Storage = { quota: number; used: number; folders: { path: string; name: string; role: string; size: number; count: number }[] };
 
 export function StoragePage() {
@@ -745,7 +748,7 @@ export function StoragePage() {
             <tbody>
               {s.folders.map((f) => (
                 <tr key={f.path} className="border-t border-line">
-                  <td className="px-3 py-2">{f.name}</td>
+                  <td className="px-3 py-2">{folderLabel(f)}</td>
                   <td className="px-3 py-2">{fileSize(f.size)}</td>
                   <td className="px-3 py-2">{f.count}</td>
                   <td className="px-3 py-2 text-right">
@@ -763,12 +766,12 @@ export function StoragePage() {
         {emptying && (
           <div className="mt-2 flex flex-col gap-2 rounded-xl border border-[#f2cfcb] bg-[#fdf6f5] p-3">
             <b className="text-sm">
-              Delete all {emptying.count} emails in {emptying.name} for good?
+              Delete all {emptying.count} emails in {folderLabel(emptying)} for good?
             </b>
-            <span className="text-[13px] text-ink-soft">This can't be undone. Type the folder name, {emptying.name}, to confirm.</span>
+            <span className="text-[13px] text-ink-soft">This can't be undone. Type the folder name, {folderLabel(emptying)}, to confirm.</span>
             <input value={typed} onChange={(e) => setTyped(e.target.value)} className={`${input} max-w-[260px]`} aria-label="Folder name" />
             <div className="flex gap-2">
-              <button className="inline-flex h-9 items-center rounded-[9px] bg-[#b23b2e] px-4 text-sm font-semibold text-white disabled:opacity-50" disabled={busy || typed.trim().toLowerCase() !== emptying.name.toLowerCase()} onClick={empty}>
+              <button className="inline-flex h-9 items-center rounded-[9px] bg-[#b23b2e] px-4 text-sm font-semibold text-white disabled:opacity-50" disabled={busy || typed.trim().toLowerCase() !== folderLabel(emptying).toLowerCase()} onClick={empty}>
                 {busy ? "Deleting..." : "Delete for good"}
               </button>
               <button className={btn} onClick={() => setEmptying(null)}>

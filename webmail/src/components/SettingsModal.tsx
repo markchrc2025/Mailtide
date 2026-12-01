@@ -198,24 +198,19 @@ function AccountPage({ email, shared }: { email: string; shared: SharedBox[] }) 
   return (
     <>
       <Section>
-        <div className="overflow-hidden rounded-xl border border-line">
-          <table className="w-full text-sm">
-            <thead className="bg-paper text-left text-[12.5px] text-ink-soft">
-              <tr>
-                <th className="px-3 py-2 font-semibold">Mailbox</th>
-                <th className="px-3 py-2 font-semibold">Organization</th>
-                <th className="px-3 py-2 font-semibold">Plan</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr>
-                <td className="px-3 py-2.5 font-semibold">{email}</td>
-                <td className="px-3 py-2.5">{me ? (me.personal ? "Personal account" : me.org) : "..."}</td>
-                <td className="px-3 py-2.5">{me ? me.plan || (me.personal ? "Free" : "-") : "..."}</td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
+        {/* Label and value pairs that wrap, so nothing is cut off in a narrow window. */}
+        <dl className="m-0 grid gap-x-6 gap-y-2 rounded-xl border border-line px-4 py-3 text-sm sm:grid-cols-[repeat(3,minmax(0,auto))]">
+          {[
+            ["Mailbox", email],
+            ["Organization", me ? (me.personal ? "Personal account" : me.org || "-") : "..."],
+            ["Plan", me ? me.plan || (me.personal ? "Free" : "-") : "..."],
+          ].map(([k, v]) => (
+            <div key={k} className="min-w-0">
+              <dt className="text-[12.5px] font-semibold text-ink-soft">{k}</dt>
+              <dd className="m-0 break-words font-semibold">{v}</dd>
+            </div>
+          ))}
+        </dl>
         {me?.role && <p className="m-0 text-[13px] text-muted">Your role: {me.role}</p>}
       </Section>
       <Section title="Other mailboxes you can open" hint="Shared mailboxes you have access to. They show in your folder list.">
