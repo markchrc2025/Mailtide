@@ -72,6 +72,12 @@ create table if not exists replies (
   at timestamptz not null default now(),
   primary key (mailbox, thread)
 );
+create table if not exists user_prefs (
+  email text primary key,
+  prefs jsonb not null default '{}'::jsonb,
+  updated_at timestamptz not null default now()
+);
+
 create table if not exists signatures (
   id bigserial primary key,
   owner text not null,

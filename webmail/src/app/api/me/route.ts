@@ -11,5 +11,6 @@ export const GET = authed(async (user) => {
     staff,
     personal: !org,
     org: org?.name ?? null,
+    plan: org?.plan ?? null,
   });
 });

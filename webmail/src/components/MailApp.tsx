@@ -62,6 +62,7 @@ import { linesToHtml, unwrapSent, type SignatureData, type Suggestion } from "@/
 import { printEmail } from "@/lib/print";
 import { Btn, Dropdown, Group, SmallBtn, RibbonModeContext, RibbonRow, Rows, type RibbonMode } from "./Ribbon";
 import SettingsModal, { type SettingsPage } from "./SettingsModal";
+import { usePrefs } from "@/lib/prefs";
 
 /** An email being written. Each one has a tab under the reading pane. */
 type OpenDraft = { id: number; draft: Draft; subject: string; savedUid?: number };
@@ -116,32 +117,12 @@ export default function MailApp({ email, build }: { email: string; build: string
   const [acctOpen, setAcctOpen] = useState(true);
   const [expanded, setExpanded] = useState<Set<number>>(new Set());
   const [closedGroups, setClosedGroups] = useState<Set<string>>(new Set());
-  const [grouping, setGroupingState] = useState(true);
-  useEffect(() => {
-    try {
-      setGroupingState(localStorage.getItem("mt.grouping") !== "0");
-      if (localStorage.getItem("mt.ribbon") === "simplified") setRibbonMode("simplified");
-    } catch {
-      /* storage can be blocked; keep the default */
-    }
-  }, []);
-  const setGrouping = (v: boolean) => {
-    setGroupingState(v);
-    try {
-      localStorage.setItem("mt.grouping", v ? "1" : "0");
-    } catch {
-      /* ignore */
-    }
-  };
-  const toggleRibbon = () => {
-    const next: RibbonMode = ribbonMode === "classic" ? "simplified" : "classic";
-    setRibbonMode(next);
-    try {
-      localStorage.setItem("mt.ribbon", next);
-    } catch {
-      /* ignore */
-    }
-  };
+  // The person's settings (Settings window), saved on the server and in this browser.
+  const [prefs, setPrefs] = usePrefs();
+  const grouping = prefs.conversations;
+  useEffect(() => setRibbonMode(prefs.ribbon === "line" ? "simplified" : "classic"), [prefs.ribbon]);
+  useEffect(() => setPaneOpen(prefs.folderPaneOpen), [prefs.folderPaneOpen]);
+  const toggleRibbon = () => setPrefs({ ribbon: ribbonMode === "classic" ? "line" : "tall" });
   const searchRef = useRef<HTMLInputElement>(null);
   const uidNextRef = useRef<number>(0);
 
@@ -403,6 +384,7 @@ export default function MailApp({ email, build }: { email: string; build: string
   useEffect(() => {
     function onKey(ev: KeyboardEvent) {
       const t = ev.target as HTMLElement;
+      if (!prefs.shortcuts) return;
       const typing = t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable);
       if ((ev.metaKey || ev.ctrlKey) && ev.key.toLowerCase() === "k") {
         ev.preventDefault();
@@ -434,7 +416,7 @@ export default function MailApp({ email, build }: { email: string; build: string
     return () => window.removeEventListener("keydown", onKey);
     // compose reads the open mailbox; it is safe to use the one from this render.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [rows, selected, activeDraft, act, open_, mbox]);
+  }, [rows, selected, activeDraft, act, open_, mbox, prefs.shortcuts]);
 
   // The writing tabs exist only while an email being written is in front.
   /* One tab for what is being read and one for each email being written, as in Outlook. */
@@ -535,7 +517,7 @@ export default function MailApp({ email, build }: { email: string; build: string
   // Rows grouped by day, like Outlook (Today, Yesterday, This week...).
   const groups: { label: string; rows: MessageRow[] }[] = [];
   for (const r of visibleRows) {
-    const label = dateGroup(r.date);
+    const label = prefs.dateHeaders ? dateGroup(r.date) : "";
     const g = groups[groups.length - 1];
     if (g && g.label === label) g.rows.push(r);
     else groups.push({ label, rows: [r] });
@@ -571,7 +553,7 @@ export default function MailApp({ email, build }: { email: string; build: string
       active="mail"
       unread={inboxUnseen}
       build={build}
-      onSettings={() => setSettingsPage("signatures")}
+      onSettings={() => setSettingsPage("account")}
       search={{
         value: query,
         onChange: setQuery,
@@ -621,7 +603,7 @@ export default function MailApp({ email, build }: { email: string; build: string
                   </Group>
                   <Group label="Account">
                     <Btn icon={<Signature size={17} />} label="Signatures" onClick={() => setSettingsPage("signatures")} />
-                    <Btn icon={<Gear size={17} />} label="Settings" onClick={() => setSettingsPage("layout")} />
+                    <Btn icon={<Gear size={17} />} label="Settings" onClick={() => setSettingsPage("messagelist")} />
                   </Group>
                 </RibbonRow>
               )}
@@ -678,7 +660,7 @@ export default function MailApp({ email, build }: { email: string; build: string
               {shownTab === "View" && (
                 <RibbonRow>
                   <Group label="Messages">
-                    <Btn pressed={grouping} icon={<EnvelopeOpen size={17} />} label="Conversations" title={grouping ? "Replies show as one row. Click to show emails one by one." : "Click to group replies into conversations."} onClick={() => setGrouping(!grouping)} />
+                    <Btn pressed={grouping} icon={<EnvelopeOpen size={17} />} label="Conversations" title={grouping ? "Replies show as one row. Click to show emails one by one." : "Click to group replies into conversations."} onClick={() => setPrefs({ conversations: !grouping })} />
                     <Btn soon icon={<TextIcon size={17} />} label="Message preview" caret />
                     <Btn soon icon={<Search size={17} />} label="Zoom" />
                     <Btn icon={<Refresh size={17} />} label="Sync" onClick={() => { loadList(); loadFolders(); }} />
@@ -727,8 +709,8 @@ export default function MailApp({ email, build }: { email: string; build: string
           } ${paneOpen ? "" : "lg:hidden"}`}
         >
           {folders.length === 0 && <span className="px-3 py-2 text-[13px] text-muted">Loading folders...</span>}
-          {!mbox && favorites.length > 0 && section("Favorites", favOpen, () => setFavOpen((v) => !v))}
-          {!mbox && favOpen && favorites.map((f) => folderButton(f, `fav:${f.path}`))}
+          {!mbox && prefs.favorites && favorites.length > 0 && section("Favorites", favOpen, () => setFavOpen((v) => !v))}
+          {!mbox && prefs.favorites && favOpen && favorites.map((f) => folderButton(f, `fav:${f.path}`))}
           {section(email, !mbox && acctOpen, () => (mbox ? switchMailbox(null) : setAcctOpen((v) => !v)))}
           {!mbox && acctOpen && folders.map((f) => folderButton(f, f.path))}
           {shared.map((x) => {
@@ -823,7 +805,7 @@ export default function MailApp({ email, build }: { email: string; build: string
               const closed = closedGroups.has(g.label);
               return (
                 <div key={g.label}>
-                  <button
+                  {g.label && (<button
                     onClick={() =>
                       setClosedGroups((s) => {
                         const n = new Set(s);
@@ -837,7 +819,7 @@ export default function MailApp({ email, build }: { email: string; build: string
                   >
                     {closed ? <ChevronRight size={14} /> : <ChevronDown size={14} />}
                     {g.label}
-                  </button>
+                  </button>)}
                   {!closed &&
                     g.rows.map((m) => {
                       const who = role === "sent" || role === "drafts" ? m.to[0] : m.from[0];
@@ -918,7 +900,7 @@ export default function MailApp({ email, build }: { email: string; build: string
                                 return <span className={`order-last w-fit rounded-[5px] px-1.5 text-[11.5px] font-semibold leading-[18px] ${tone}`}>{st.text}</span>;
                               })()}
                               <div className="flex items-center gap-2">
-                                <span className="flex-1 truncate text-[13px] text-muted">{m.snippet}</span>
+                                <span className={`flex-1 truncate text-[13px] text-muted ${prefs.preview === "off" ? "invisible h-0" : ""}`}>{m.snippet}</span>
                                 <button
                                   aria-label={m.flagged ? "Unstar" : "Star"}
                                   onClick={(e) => {
@@ -1047,11 +1029,7 @@ export default function MailApp({ email, build }: { email: string; build: string
           onPage={setSettingsPage}
           onClose={() => setSettingsPage(null)}
           onSignatures={setSignatures}
-          layout={[
-            { label: "Conversations", hint: "Show replies to the same email as one row in the list.", on: grouping, set: setGrouping },
-            { label: "Tall ribbon", hint: "Big buttons with a name under each group. Off shows the ribbon on one line.", on: ribbonMode === "classic", set: () => toggleRibbon() },
-            { label: "Folder pane", hint: "Show the list of folders at the left of the mail screen.", on: paneOpen, set: setPaneOpen },
-          ]}
+          shared={shared}
         />
       )}
     </Shell>

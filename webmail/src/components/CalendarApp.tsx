@@ -1,4 +1,5 @@
 "use client";
+import { usePrefs } from "@/lib/prefs";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "@/lib/client";
 import { askConfirm } from "./Dialogs";
@@ -31,7 +32,10 @@ const startOfDay = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDat
 const addDays = (d: Date, n: number) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + n);
 const sameDay = (a: Date, b: Date) => a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
 const monday = (d: Date) => addDays(startOfDay(d), -((d.getDay() + 6) % 7));
-const sunday = (d: Date) => addDays(startOfDay(d), -d.getDay());
+// First day of the week from Settings, Calendar, View (0 Sunday, 1 Monday).
+let WS: 0 | 1 = 0;
+const weekStart = (d: Date) => addDays(startOfDay(d), -((d.getDay() - WS + 7) % 7));
+const rotate = <T,>(a: T[]) => [...a.slice(WS), ...a.slice(0, WS)];
 const ymd = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 const hm = (d: Date) => `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
 const timeLabel = (d: Date) => d.toLocaleTimeString("en", { hour: "numeric", minute: "2-digit" });
@@ -50,11 +54,11 @@ function rangeFor(view: View, anchor: Date): { from: Date; days: Date[] } {
     return { from: m, days: [0, 1, 2, 3, 4].map((i) => addDays(m, i)) };
   }
   if (view === "week") {
-    const s = sunday(anchor);
+    const s = weekStart(anchor);
     return { from: s, days: [0, 1, 2, 3, 4, 5, 6].map((i) => addDays(s, i)) };
   }
   const first = new Date(anchor.getFullYear(), anchor.getMonth(), 1);
-  const s = sunday(first);
+  const s = weekStart(first);
   return { from: s, days: Array.from({ length: 42 }, (_, i) => addDays(s, i)) };
 }
 
@@ -93,7 +97,18 @@ function layoutDay(evs: Ev[], day: Date) {
 }
 
 export default function CalendarApp({ build }: { build: string }) {
-  const [view, setView] = useState<View>(() => ([0, 6].includes(new Date().getDay()) ? "week" : "workweek"));
+  const [prefs] = usePrefs();
+  WS = prefs.weekStart;
+  const startView = (): View => (prefs.calendarView !== "auto" ? prefs.calendarView : [0, 6].includes(new Date().getDay()) ? "week" : "workweek");
+  const [view, setView] = useState<View>(startView);
+  // Settings arrive from the server after the first paint; open in the chosen view once they do.
+  const viewSet = useRef(false);
+  useEffect(() => {
+    if (!viewSet.current && prefs.calendarView !== "auto") {
+      viewSet.current = true;
+      setView(prefs.calendarView);
+    }
+  }, [prefs.calendarView]);
   const [anchor, setAnchor] = useState(() => startOfDay(new Date()));
   const [miniMonth, setMiniMonth] = useState(() => new Date(new Date().getFullYear(), new Date().getMonth(), 1));
   const [calendars, setCalendars] = useState<Cal[]>([]);
@@ -107,7 +122,7 @@ export default function CalendarApp({ build }: { build: string }) {
   const [now, setNow] = useState(() => new Date());
   const gridRef = useRef<HTMLDivElement>(null);
 
-  const { from, days } = useMemo(() => rangeFor(view, anchor), [view, anchor]);
+  const { from, days } = useMemo(() => rangeFor(view, anchor), [view, anchor, prefs.weekStart]);
   const to = useMemo(() => addDays(days[days.length - 1], 1), [days]);
 
   const load = useCallback(async () => {
@@ -404,7 +419,7 @@ export default function CalendarApp({ build }: { build: string }) {
 }
 
 function MiniMonth({ month, setMonth, selected, today, onPick }: { month: Date; setMonth: (d: Date) => void; selected: Date[]; today: Date; onPick: (d: Date) => void }) {
-  const start = sunday(month);
+  const start = weekStart(month);
   const cells = Array.from({ length: 42 }, (_, i) => addDays(start, i));
   const sel = new Set(selected.map(ymd));
   return (
@@ -419,7 +434,7 @@ function MiniMonth({ month, setMonth, selected, today, onPick }: { month: Date; 
         </button>
       </div>
       <div className="grid grid-cols-7 gap-0.5 text-center">
-        {["S", "M", "T", "W", "T", "F", "S"].map((d, i) => (
+        {rotate(["S", "M", "T", "W", "T", "F", "S"]).map((d, i) => (
           <span key={i} className="text-[11.5px] text-muted">
             {d}
           </span>
@@ -445,7 +460,7 @@ function MiniMonth({ month, setMonth, selected, today, onPick }: { month: Date; 
 function MonthGrid({ days, month, events, color, today, onPick, onNew }: { days: Date[]; month: number; events: Ev[]; color: (h: string) => string; today: Date; onPick: (e: Ev) => void; onNew: (d: Date) => void }) {
   return (
     <div className="grid min-h-0 flex-1 grid-cols-7 grid-rows-[auto_repeat(6,minmax(0,1fr))] overflow-auto">
-      {["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"].map((d) => (
+      {rotate(["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"]).map((d) => (
         <div key={d} className="border-b border-l border-line px-2 py-1.5 text-[12.5px] text-muted">
           {d}
         </div>

@@ -16,6 +16,8 @@ a:hover { color: #8C3A1A; }
 .espresso { background: linear-gradient(168deg, #2E241C, #1F1813); }
 .tile { background: linear-gradient(150deg, #3A2B20, #241B14); box-shadow: inset 0 1px 0 rgba(255,255,255,.08); }
 .scroll-thin { scrollbar-width: thin; scrollbar-color: #E2DACF transparent; }
+.no-scrollbar { scrollbar-width: none; -ms-overflow-style: none; }
+.no-scrollbar::-webkit-scrollbar { display: none; }
 
 /* The message being written (composer). Lists and links need their marks back after the reset. */
 /* The message is written in the font and size it is sent in, so what you see is what arrives. */

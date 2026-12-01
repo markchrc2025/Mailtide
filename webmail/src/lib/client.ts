@@ -1,4 +1,6 @@
 // Browser-side helpers: API calls and display formatting.
+import { formatDay, type Prefs } from "./prefdefs.ts";
+
 export type Address = { name: string; address: string };
 export type Folder = { path: string; name: string; role: string; unseen: number; total: number };
 export type MessageRow = {
@@ -92,22 +94,38 @@ export function avatarColors(seed: string): [string, string] {
   return AVATARS[h % AVATARS.length];
 }
 
-const TZ = "Asia/Manila";
+// Date and time shown the way the person chose in Settings, General, Language and time.
+let DP: Pick<Prefs, "timeZone" | "dateFormat" | "timeFormat"> = { timeZone: "Asia/Manila", dateFormat: "mdy", timeFormat: "12" };
+export function setDatePrefs(p: typeof DP) {
+  DP = p;
+}
+function partsOf(d: Date) {
+  const f = new Intl.DateTimeFormat("en-US", { timeZone: DP.timeZone, year: "numeric", month: "numeric", day: "numeric" }).formatToParts(d);
+  const g = (t: string) => Number(f.find((x) => x.type === t)?.value);
+  return { y: g("year"), m: g("month"), d: g("day") };
+}
+function clock(d: Date) {
+  return d.toLocaleTimeString("en-PH", { timeZone: DP.timeZone, hour: "numeric", minute: "2-digit", hour12: DP.timeFormat === "12" });
+}
 export function shortDate(iso: string): string {
   const d = new Date(iso);
+  if (isNaN(d.getTime())) return "";
   const now = new Date();
-  const sameDay = d.toLocaleDateString("en-PH", { timeZone: TZ }) === now.toLocaleDateString("en-PH", { timeZone: TZ });
-  if (sameDay) return d.toLocaleTimeString("en-PH", { timeZone: TZ, hour: "numeric", minute: "2-digit" });
-  const yest = new Date(now.getTime() - 86_400_000);
-  if (d.toLocaleDateString("en-PH", { timeZone: TZ }) === yest.toLocaleDateString("en-PH", { timeZone: TZ })) return "Yesterday";
-  const days = (now.getTime() - d.getTime()) / 86_400_000;
-  if (days < 6) return d.toLocaleDateString("en-PH", { timeZone: TZ, weekday: "short" });
-  if (d.getFullYear() === now.getFullYear()) return d.toLocaleDateString("en-PH", { timeZone: TZ, day: "numeric", month: "short" });
-  return d.toLocaleDateString("en-PH", { timeZone: TZ, day: "numeric", month: "short", year: "numeric" });
+  const key = (x: Date) => formatDay(partsOf(x), "ymd");
+  if (key(d) === key(now)) return clock(d);
+  const yest = new Date(now.getTime() - 86400000);
+  if (key(d) === key(yest)) return "Yesterday";
+  const days = (now.getTime() - d.getTime()) / 86400000;
+  if (days < 6) return d.toLocaleDateString("en-PH", { timeZone: DP.timeZone, weekday: "short" });
+  const p = partsOf(d);
+  if (p.y === partsOf(now).y && DP.dateFormat !== "ymd") return d.toLocaleDateString("en-PH", { timeZone: DP.timeZone, day: "numeric", month: "short" });
+  return formatDay(p, DP.dateFormat);
 }
 
 export function longDate(iso: string): string {
-  return new Date(iso).toLocaleString("en-PH", { timeZone: TZ, dateStyle: "medium", timeStyle: "short" });
+  const d = new Date(iso);
+  if (isNaN(d.getTime())) return "";
+  return `${formatDay(partsOf(d), DP.dateFormat)}, ${clock(d)}`;
 }
 
 export function fileSize(n: number): string {
