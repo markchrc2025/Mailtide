@@ -11,7 +11,7 @@ Rules: test, don't fix. Send only to the addresses named here.
 
 ## Cases
 
-- [ ] **MD-01 Folded line.** Open "UAT 0.11.2 MD cc" in uat-settings@. Expected: under the sender's name one line "To: me   Cc: demo, +1" (names or the part before @), with a down arrow. No sender address in that line.
+- [ ] **MD-01 Folded line.** Open "UAT 0.11.2 MD cc" in uat-settings@. Expected: under the sender's name one line "To: me   Cc: demo, crcanlubo" (names or the part before @; "+N" only once more than 3 people), with a down arrow. No sender address in that line.
 - [ ] **MD-02 Open the details.** Click the line. Expected: it reads "Hide details" with an up arrow; below it rows From (Gmail address), To (me, shown as "me" with the address, orange edge), Cc (both Cc addresses), Date in full ("Wednesday, 2 December 2026, 4:30 PM" style, in the chosen time zone and clock). No Bcc row, no Reply to row, no Delivered to row.
 - [ ] **MD-03 Close the details.** Click "Hide details". Expected: back to the folded line.
 - [ ] **MD-04 Bcc on sent mail.** Open Sent, "UAT 0.11.2 MD bcc", open the details. Expected: a Bcc row with mcrc.business.solutions@gmail.com.

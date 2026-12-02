@@ -15,9 +15,11 @@ const validZone = (z: string) => {
 
 /** The signed-in person's settings (defaults when none are saved yet). */
 export const GET = authed(async (user) => {
-  if (!hasDb()) return json({ prefs: DEFAULT_PREFS });
-  const r = await q<{ prefs: unknown }>("select prefs from user_prefs where email = $1", [user.email.toLowerCase()]);
-  return json({ prefs: cleanPrefs(r[0]?.prefs, validZone) });
+  const email = user.email.toLowerCase();
+  if (!hasDb()) return json({ prefs: DEFAULT_PREFS, email, saved: false });
+  const r = await q<{ prefs: unknown }>("select prefs from user_prefs where email = $1", [email]);
+  // saved tells the browser whether this account has its own settings yet (MTD-134).
+  return json({ prefs: cleanPrefs(r[0]?.prefs, validZone), email, saved: r.length > 0 });
 });
 
 /** Saves the person's settings; unknown keys and bad values are dropped. */

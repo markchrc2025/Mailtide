@@ -1,5 +1,5 @@
 "use client";
-import { Children, createContext, useContext, useState } from "react";
+import { Children, createContext, useContext, useEffect, useState } from "react";
 import { Check as CheckIcon, ChevronDown } from "./Icons";
 
 /** classic: tall, with big buttons and a name under each group. simplified: one line. */
@@ -173,6 +173,17 @@ export function Menu({ anchor, onClose, label, width = 240, children }: { anchor
   const left = Math.max(8, Math.min(anchor.left, vw - width - 8));
   // Long lists scroll inside the menu instead of running off the screen.
   const maxHeight = Math.max(160, vh - anchor.bottom - 16);
+  // Esc closes only this menu, never the email or window behind it (MTD-133).
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      e.preventDefault();
+      e.stopPropagation();
+      onClose();
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [onClose]);
   return (
     <>
       <div className="fixed inset-0 z-[60]" onMouseDown={(e) => { e.preventDefault(); onClose(); }} />

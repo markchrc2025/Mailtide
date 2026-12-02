@@ -83,10 +83,14 @@ export const POST = authed(async (user, req: Request) => {
     attachments: files,
     headers: { "X-Mailer": "MailTide by Sentire", ...priority, ...(b.mode === "draft" && !b.html ? { "X-MailTide-Plain": "1" } : {}), ...(shared ? { "X-MailTide-Sent-By": user.email } : {}) },
   };
-  const node = new MailComposer(mail).compile();
-  // Drafts keep their Bcc line so it is still there when the draft is opened again.
-  (node as unknown as { keepBcc: boolean }).keepBcc = b.mode === "draft";
+  const node = new MailComposer(mail).compile() as unknown as { keepBcc: boolean; build: () => Promise<Buffer> };
+  // What goes out never carries the Bcc line, so Bcc people stay hidden from everyone else.
+  node.keepBcc = false;
   const raw = await node.build();
+  // The copy kept in Sent (and a saved draft) keeps its Bcc line, like Outlook, so the sender
+  // can still see who was Bcc'd (MTD-132). Same Message-ID: built from the same compiled message.
+  node.keepBcc = true;
+  const kept = b.bcc.length ? await node.build() : raw;
 
   if (b.mode === "send") {
     const transport = nodemailer.createTransport({
@@ -111,7 +115,7 @@ export const POST = authed(async (user, req: Request) => {
   let savedUid: number | undefined;
   await withImap(box, async (c) => {
     const target = await folderFor(c, b.mode === "send" ? "sent" : "drafts");
-    const put = await c.append(target, raw, b.mode === "send" ? ["\\Seen"] : ["\\Seen", "\\Draft"]);
+    const put = await c.append(target, kept, b.mode === "send" ? ["\\Seen"] : ["\\Seen", "\\Draft"]);
     if (b.mode === "draft" && put && typeof put === "object" && put.uid) savedUid = Number(put.uid);
     if (b.draftUid) {
       const drafts = await folderFor(c, "drafts");

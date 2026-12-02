@@ -36,8 +36,10 @@ export function foldedLine(to: Addr[], cc: Addr[], me: string, max = 3): string 
  * When the mailbox is not in To, Cc or Bcc, says how the email reached it.
  * deliveredTo is every Delivered-To header, newest (top) first.
  */
-export function deliveredNote(m: { to: Addr[]; cc: Addr[]; bcc?: Addr[] }, deliveredTo: string[], me: string): string | null {
+export function deliveredNote(m: { from?: Addr[]; to: Addr[]; cc: Addr[]; bcc?: Addr[] }, deliveredTo: string[], me: string): string | null {
   if (!me) return null;
+  // An email this mailbox sent (Sent, Drafts) was never delivered to it (MTD-132).
+  if ((m.from || []).some((a) => same(a.address, me))) return null;
   const listed = [...m.to, ...m.cc, ...(m.bcc || [])].some((a) => same(a.address, me));
   if (listed) return null;
   const via = deliveredTo.map((d) => d.trim()).find((d) => d && !same(d, me));

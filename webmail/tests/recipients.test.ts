@@ -46,3 +46,9 @@ test("recipients: names split for a new contact", () => {
   assert.deepEqual(splitName("Nica"), { first: "Nica", last: "" });
   assert.deepEqual(splitName(""), { first: "", last: "" });
 });
+
+test("recipients: no delivered line on an email this mailbox sent (MTD-132)", () => {
+  const sent = { from: [a("", me)], to: [a("", "demo@x.com")], cc: [], bcc: [a("", "g@gmail.com")] };
+  assert.equal(deliveredNote(sent, [], me), null);
+  assert.equal(deliveredNote({ ...sent, bcc: [] }, [], me), null);
+});

@@ -1,6 +1,6 @@
 {
   "name": "mailtide-webmail",
-  "version": "0.11.2",
+  "version": "0.11.3",
   "private": true,
   "description": "MailTide by Sentire: the web mail app over mailcow (IMAP/SMTP).",
   "scripts": {

@@ -477,7 +477,7 @@ export default function MailApp({ email, build }: { email: string; build: string
   useEffect(() => {
     function onKey(ev: KeyboardEvent) {
       const t = ev.target as HTMLElement;
-      if (!prefs.shortcuts) return;
+      if (!prefs.shortcuts || ev.defaultPrevented) return;
       const typing = t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable);
       if ((ev.metaKey || ev.ctrlKey) && ev.key.toLowerCase() === "k") {
         ev.preventDefault();
