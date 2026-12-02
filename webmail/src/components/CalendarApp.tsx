@@ -1,7 +1,7 @@
 "use client";
 import { usePrefs } from "@/lib/prefs";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { api, hourOnly, timeOfDay, use24h } from "@/lib/client";
+import { api, hourOnly, timeOfDay, is24h } from "@/lib/client";
 import { askConfirm } from "./Dialogs";
 import { Shell } from "./Shell";
 import { Calendar as CalIcon, ChevronDown, ChevronRight, Close, External, Pen, Pin, Plus, Trash } from "./Icons";
@@ -552,7 +552,7 @@ function EventCard({ ev, color, onClose, onDelete }: { ev: Ev; color: string; on
 const TIMES = Array.from({ length: 48 }, (_, i) => `${String(Math.floor(i / 2)).padStart(2, "0")}:${i % 2 ? "30" : "00"}`);
 const t12 = (t: string) => {
   const [h, m] = t.split(":").map(Number);
-  if (use24h()) return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
+  if (is24h()) return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
   return `${h % 12 || 12}:${String(m).padStart(2, "0")} ${h < 12 ? "AM" : "PM"}`;
 };
 
