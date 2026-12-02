@@ -211,7 +211,13 @@ export function SignaturePanel({ email, onChanged, showTitle = false }: { email:
           </div>
 
       {editing && (
-        <div className="fixed inset-0 z-[55] flex items-center justify-center bg-[rgba(46,36,28,.42)] p-5" onKeyDown={(e) => e.key === "Escape" && !busy && setEditing(null)}>
+        <div className="fixed inset-0 z-[55] flex items-center justify-center bg-[rgba(46,36,28,.42)] p-5" onKeyDown={(e) => {
+          if (e.key !== "Escape" || busy) return;
+          // Close only the signature editor, not Settings around it.
+          e.preventDefault();
+          e.stopPropagation();
+          setEditing(null);
+        }}>
           <div role="dialog" aria-modal="true" aria-label={`${editing.id ? "Edit" : "Add"} ${editing.team ? "team signature" : "signature"}`} className="flex max-h-full w-[640px] max-w-full flex-col gap-3.5 overflow-y-auto rounded-2xl bg-white px-6 py-[22px] shadow-[0_24px_60px_rgba(46,36,28,.3)]">
             <div className="flex items-center">
               <h2 className="m-0 flex-1 font-head text-[19px] font-semibold">{`${editing.id ? "Edit" : "Add"} ${editing.team ? "team signature" : "signature"}`}</h2>

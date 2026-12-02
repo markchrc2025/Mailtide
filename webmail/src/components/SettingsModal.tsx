@@ -440,7 +440,12 @@ export default function SettingsModal({
     `flex h-[38px] w-full flex-none items-center gap-2.5 rounded-lg px-3 text-left text-sm ${on ? "bg-[#FBF3EE] font-semibold shadow-[inset_3px_0_0_#E8693A]" : "text-ink hover:bg-white"}`;
 
   return (
-    <div className="fixed inset-0 z-40 flex items-center justify-center bg-[rgba(46,36,28,.42)] p-3 md:p-8" onMouseDown={(e) => e.target === e.currentTarget && onClose()} onKeyDown={(e) => e.key === "Escape" && onClose()}>
+    <div className="fixed inset-0 z-40 flex items-center justify-center bg-[rgba(46,36,28,.42)] p-3 md:p-8" onMouseDown={(e) => e.target === e.currentTarget && onClose()} onKeyDown={(e) => {
+        // Esc closes only Settings, never the email behind it (MTD-135).
+        if (e.key !== "Escape") return;
+        e.preventDefault();
+        onClose();
+      }}>
       <div role="dialog" aria-modal="true" aria-label="Settings" className="flex h-full max-h-[820px] w-full max-w-[1180px] flex-col overflow-hidden rounded-2xl bg-white shadow-[0_24px_60px_rgba(46,36,28,.3)] md:flex-row">
         <nav aria-label="Settings sections" className="no-scrollbar flex flex-none flex-col gap-0.5 overflow-y-auto border-b border-line bg-bg px-3 py-4 md:w-[220px] md:border-b-0 md:border-r">
           <b className="px-2 pb-3 font-head text-xl font-semibold">Settings</b>

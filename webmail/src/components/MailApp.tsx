@@ -478,6 +478,8 @@ export default function MailApp({ email, build }: { email: string; build: string
     function onKey(ev: KeyboardEvent) {
       const t = ev.target as HTMLElement;
       if (!prefs.shortcuts || ev.defaultPrevented) return;
+      // While a window such as Settings is open, its keys are its own (MTD-135).
+      if (document.querySelector('[role="dialog"][aria-modal="true"]')) return;
       const typing = t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable);
       if ((ev.metaKey || ev.ctrlKey) && ev.key.toLowerCase() === "k") {
         ev.preventDefault();
