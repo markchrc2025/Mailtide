@@ -1,7 +1,7 @@
 "use client";
 import { usePrefs } from "@/lib/prefs";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { api } from "@/lib/client";
+import { api, hourOnly, timeOfDay, use24h } from "@/lib/client";
 import { askConfirm } from "./Dialogs";
 import { Shell } from "./Shell";
 import { Calendar as CalIcon, ChevronDown, ChevronRight, Close, External, Pen, Pin, Plus, Trash } from "./Icons";
@@ -40,14 +40,14 @@ let WD: number[] = [1, 2, 3, 4, 5];
 let WORK_START = 8;
 const ymd = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 const hm = (d: Date) => `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
-const timeLabel = (d: Date) => d.toLocaleTimeString("en", { hour: "numeric", minute: "2-digit" });
+const timeLabel = (d: Date) => timeOfDay(d);
 function rangeTitle(a: Date, b: Date) {
   const m = (d: Date) => d.toLocaleString("en", { month: "long" });
   if (a.getFullYear() !== b.getFullYear()) return `${m(a)} ${a.getDate()}, ${a.getFullYear()} to ${m(b)} ${b.getDate()}, ${b.getFullYear()}`;
   if (a.getMonth() !== b.getMonth()) return `${m(a)} ${a.getDate()} to ${m(b)} ${b.getDate()}, ${b.getFullYear()}`;
   return `${m(a)} ${a.getDate()} to ${b.getDate()}, ${b.getFullYear()}`;
 }
-const hourLabel = (h: number) => (h === 0 ? "12 AM" : h < 12 ? `${h} AM` : h === 12 ? "12 PM" : `${h - 12} PM`);
+const hourLabel = (h: number) => hourOnly(h);
 
 function rangeFor(view: View, anchor: Date): { from: Date; days: Date[] } {
   if (view === "day") return { from: startOfDay(anchor), days: [startOfDay(anchor)] };
@@ -552,6 +552,7 @@ function EventCard({ ev, color, onClose, onDelete }: { ev: Ev; color: string; on
 const TIMES = Array.from({ length: 48 }, (_, i) => `${String(Math.floor(i / 2)).padStart(2, "0")}:${i % 2 ? "30" : "00"}`);
 const t12 = (t: string) => {
   const [h, m] = t.split(":").map(Number);
+  if (use24h()) return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
   return `${h % 12 || 12}:${String(m).padStart(2, "0")} ${h < 12 ? "AM" : "PM"}`;
 };
 

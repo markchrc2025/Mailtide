@@ -26,7 +26,8 @@ export function filtersProblem(f: MailFilters): string | null {
   const a = f.autoReply;
   if (a.on && !a.message.trim()) return "Write the automatic reply message.";
   if (a.on && a.message.length > 4000) return "The automatic reply is too long (4,000 characters at most).";
-  if (a.on && a.useDates && (!DAY.test(a.from) || !DAY.test(a.to) || a.from > a.to)) return "Choose a start date on or before the end date.";
+  if (a.on && a.useDates && (!DAY.test(a.from) || !DAY.test(a.to))) return "Choose the start and end dates.";
+  if (a.on && a.useDates && a.from > a.to) return "Choose a start date on or before the end date.";
   if (f.forward.on && !EMAIL.test(f.forward.to.trim())) return "Enter the address to forward your email to.";
   if (f.rules.length > 50) return "You can have up to 50 rules.";
   for (const r of f.rules) {
@@ -54,7 +55,9 @@ export function buildSieve(f: MailFilters, opts: { trash: string; ownDomains: st
   }
   for (const r of f.rules.filter((x) => x.on)) {
     const tests = r.conds.map((c) => (c.field === "subject" ? `header :contains "subject" ${q(c.contains.trim())}` : `address :contains ${q(c.field)} ${q(c.contains.trim())}`));
-    const acts = r.actions.map((x) => {
+    // Flags first: Sieve applies a flag only to the email filed after it (MTD-127). Then forwarding, then filing.
+    const rank = { read: 0, flag: 0, forward: 1, move: 2, delete: 2 } as const;
+    const acts = [...r.actions].sort((x, y) => rank[x.kind] - rank[y.kind]).map((x) => {
       if (x.kind === "move") return `fileinto ${q(x.value!.trim())};`;
       if (x.kind === "read") return `addflag "\\\\Seen";`;
       if (x.kind === "flag") return `addflag "\\\\Flagged";`;

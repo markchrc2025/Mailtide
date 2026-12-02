@@ -108,6 +108,18 @@ function partsOf(d: Date) {
 function clock(d: Date) {
   return d.toLocaleTimeString("en-PH", { timeZone: DP.timeZone, hour: "numeric", minute: "2-digit", hour12: DP.timeFormat === "12" });
 }
+/** 24-hour clock chosen in Settings, General, Language and time. */
+export const use24h = () => DP.timeFormat === "24";
+/** A time of day as the person chose: 1:05 PM or 13:05. */
+export function timeOfDay(d: Date): string {
+  return d.toLocaleTimeString("en-PH", { hour: "numeric", minute: "2-digit", hour12: !use24h() });
+}
+/** An hour on its own: 1 PM or 13:00. */
+export function hourOnly(h: number): string {
+  if (use24h()) return `${String(h).padStart(2, "0")}:00`;
+  return h === 0 ? "12 AM" : h < 12 ? `${h} AM` : h === 12 ? "12 PM" : `${h - 12} PM`;
+}
+
 export function shortDate(iso: string): string {
   const d = new Date(iso);
   if (isNaN(d.getTime())) return "";

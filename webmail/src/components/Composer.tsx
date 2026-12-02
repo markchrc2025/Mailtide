@@ -2,7 +2,7 @@
 import { usePrefs } from "@/lib/prefs";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { api, fileSize, splitAddresses, type Attachment } from "@/lib/client";
+import { api, fileSize, splitAddresses, type Attachment, timeOfDay } from "@/lib/client";
 import { EMAIL_FONTS, FONT_SIZES, QUOTE_ATTR, SAID_STYLE, SIG_ATTR, defaultSignature, fontNameOf, sizeLabelOf, escapeHtml, initialBodyHtml, isEmail, linesToHtml, type Importance, type SignatureData, type Suggestion } from "@/lib/compose";
 import { printEmail } from "@/lib/print";
 import { askConfirm, askText } from "./Dialogs";
@@ -92,7 +92,7 @@ function toBase64(buf: ArrayBuffer): string {
   return btoa(bin);
 }
 
-const clock = (d: Date) => d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+const clock = (d: Date) => timeOfDay(d);
 /** The body as it is sent: a line formatted with Quote becomes a styled block, quoted history stays as it is. */
 function outgoingHtml(root: HTMLElement): string {
   const copy = root.cloneNode(true) as HTMLElement;

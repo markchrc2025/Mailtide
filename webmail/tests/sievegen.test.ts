@@ -26,7 +26,7 @@ test("sieve: forwarding and rules", () => {
   };
   const s = buildSieve(f, opts)!;
   assert.match(s, /if anyof \(address :contains "from" "meralco", header :contains "subject" "bill"\)/);
-  assert.match(s, /fileinto "Bills";\n  addflag "\\\\Seen";\n  stop;/);
+  assert.match(s, /addflag "\\\\Seen";\n  fileinto "Bills";\n  stop;/);
   assert.match(s, /redirect :copy "me@gmail.com";/);
 });
 

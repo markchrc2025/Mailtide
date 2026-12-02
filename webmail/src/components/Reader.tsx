@@ -86,6 +86,8 @@ export default function Reader({
   const announced = useRef(false);
   const [sending, setSending] = useState(false);
   const [me, setMe] = useState("");
+  // Hooks must run on every render, before the early returns below (MTD-125).
+  const [prefs] = usePrefs();
 
   useEffect(() => {
     api<{ email: string }>("/api/me").then((r) => setMe(r.email)).catch(() => null);
@@ -118,7 +120,6 @@ export default function Reader({
 
   const moveTargets = folders.filter((f) => f.path !== m.folder);
   const msgs = thread.length ? thread : [m];
-  const [prefs] = usePrefs();
   const shown = prefs.threadOrder === "oldest" ? [...msgs].reverse() : msgs;
   const mine = (x: FullMessage) => !!me && x.from.some((a) => a.address.toLowerCase() === me.toLowerCase());
   // Quick reply answers the newest message someone else sent, like Outlook.

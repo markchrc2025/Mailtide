@@ -292,7 +292,8 @@ export function EventsPage({ p, set }: { p: Prefs; set: Set }) {
 }
 
 const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-const HOURS: [string, string][] = Array.from({ length: 24 }, (_, h) => [`${String(h).padStart(2, "0")}:00`, h === 0 ? "12:00 AM" : h < 12 ? `${h}:00 AM` : h === 12 ? "12:00 PM" : `${h - 12}:00 PM`]);
+const hours = (h24: boolean): [string, string][] =>
+  Array.from({ length: 24 }, (_, h) => [`${String(h).padStart(2, "0")}:00`, h24 ? `${String(h).padStart(2, "0")}:00` : h === 0 ? "12:00 AM" : h < 12 ? `${h}:00 AM` : h === 12 ? "12:00 PM" : `${h - 12}:00 PM`]);
 
 export function WorkHoursPage({ p, set }: { p: Prefs; set: Set }) {
   const toggleDay = (d: number) => {
@@ -310,8 +311,8 @@ export function WorkHoursPage({ p, set }: { p: Prefs; set: Set }) {
         ))}
       </div>
       <div className="mt-2 flex flex-wrap items-end gap-3">
-        <Select label="Start" value={p.workStart} options={HOURS} set={(v) => set({ workStart: v })} width={170} />
-        <Select label="End" value={p.workEnd} options={HOURS} set={(v) => set({ workEnd: v })} width={170} />
+        <Select label="Start" value={p.workStart} options={hours(p.timeFormat === "24")} set={(v) => set({ workStart: v })} width={170} />
+        <Select label="End" value={p.workEnd} options={hours(p.timeFormat === "24")} set={(v) => set({ workEnd: v })} width={170} />
       </div>
       {p.workEnd <= p.workStart && <Note tone="error">The end of your work hours is before the start.</Note>}
     </Section>
@@ -398,7 +399,7 @@ export function AutoReplyPage() {
         <span className="font-semibold">Message</span>
         <textarea value={a.message} onChange={(e) => put({ message: e.target.value })} maxLength={4000} rows={6} className="rounded-[9px] border border-line-strong bg-white p-3 text-sm outline-none focus:border-orange" placeholder="Thank you for your email. I'm away until ..." />
       </label>
-      <Toggle on={a.outside} label="Send replies outside my organization" hint="Off: only people in your organization get the reply." set={(v) => put({ outside: v })} />
+      <Toggle on={a.outside} label="Send replies outside my organization" hint={a.outside ? "Everyone who emails you gets the reply." : "Only people in your organization get the reply."} set={(v) => put({ outside: v })} />
       <SaveBar busy={f.busy} dirty={f.dirty} onSave={() => f.save()} onDiscard={f.discard} msg={f.msg} />
     </Section>
   );
@@ -416,7 +417,7 @@ export function ForwardingPage() {
         <span className="font-semibold">Forward my email to</span>
         <input type="email" value={w.to} onChange={(e) => put({ to: e.target.value })} maxLength={254} className={`${input} max-w-[360px]`} placeholder="name@example.com" />
       </label>
-      <Toggle on={w.keepCopy} label="Keep a copy of forwarded messages" hint="Off: forwarded emails don't stay in this mailbox." set={(v) => put({ keepCopy: v })} />
+      <Toggle on={w.keepCopy} label="Keep a copy of forwarded messages" hint={w.keepCopy ? "Forwarded emails also stay in this mailbox." : "Forwarded emails don't stay in this mailbox."} set={(v) => put({ keepCopy: v })} />
       <SaveBar busy={f.busy} dirty={f.dirty} onSave={() => f.save()} onDiscard={f.discard} msg={f.msg} />
     </Section>
   );
@@ -445,7 +446,7 @@ export function RulesPage({ folders }: { folders: FolderLite[] }) {
       {rules.length === 0 && <p className="m-0 mt-2 text-sm text-muted">You haven't created any rules yet.</p>}
       {rules.map((r, i) => (
         <div key={i} className="mt-1 flex items-center gap-3 rounded-lg border border-line px-3 py-2 text-sm">
-          <Toggle on={r.on} label="" set={(v) => saveRules(rules.map((x, j) => (j === i ? { ...x, on: v } : x)))} />
+          <Toggle on={r.on} label={r.on ? "On" : "Off"} set={(v) => saveRules(rules.map((x, j) => (j === i ? { ...x, on: v } : x)))} />
           <span className="flex-1">
             <b>{r.name}</b>
             <span className="block text-[12.5px] text-muted">
@@ -546,6 +547,7 @@ function RuleEditor({ rule, folders, busy, onSave, onCancel }: { rule: Rule; fol
         </button>
       )}
       <Toggle on={r.stop} label="Stop processing more rules" set={(v) => setR({ ...r, stop: v })} />
+      <Toggle on={r.on} label="Rule is on" hint="Off keeps the rule but the mail server skips it." set={(v) => setR({ ...r, on: v })} />
       {err && <Note tone="error">{err}</Note>}
       <div className="flex gap-2">
         <button className={btnPrimary} disabled={busy} onClick={done}>
@@ -693,7 +695,7 @@ export function SyncPage({ email }: { email: string }) {
 // ---- Account: storage, categories, templates --------------------------------
 
 // Folder names as people know them: the server calls the Inbox "INBOX".
-const folderLabel = (f: { name: string; role: string }) => (f.role === "inbox" ? "Inbox" : f.name);
+const folderLabel = (f: { name: string; role: string }) => (f.role === "inbox" ? "Inbox" : f.role === "junk" ? "Spam" : f.name);
 
 type Storage = { quota: number; used: number; folders: { path: string; name: string; role: string; size: number; count: number }[] };
 
@@ -766,7 +768,7 @@ export function StoragePage() {
         {emptying && (
           <div className="mt-2 flex flex-col gap-2 rounded-xl border border-[#f2cfcb] bg-[#fdf6f5] p-3">
             <b className="text-sm">
-              Delete all {emptying.count} emails in {folderLabel(emptying)} for good?
+              Delete {emptying.count === 1 ? "the 1 email" : `all ${emptying.count} emails`} in {folderLabel(emptying)} for good?
             </b>
             <span className="text-[13px] text-ink-soft">This can't be undone. Type the folder name, {folderLabel(emptying)}, to confirm.</span>
             <input value={typed} onChange={(e) => setTyped(e.target.value)} className={`${input} max-w-[260px]`} aria-label="Folder name" />
@@ -807,10 +809,15 @@ export function CategoriesPage({ p, set }: { p: Prefs; set: Set }) {
         <div key={i} className="flex items-center gap-2 rounded-lg border border-line px-3 py-1.5 text-sm">
           <span className="h-3.5 w-3.5 flex-none rounded" style={{ background: c.color }} />
           <span className="flex-1">{c.name}</span>
-          <button className="text-[13px] font-semibold text-orange-text hover:underline" onClick={() => (setEdit(i), setName(c.name), setColor(c.color))}>
+          <button className="text-[13px] font-semibold text-orange-text hover:underline" onClick={() => (setEdit(i), setName(c.name), setColor(c.color), setErr(""))}>
             Edit
           </button>
-          <button className="text-[13px] font-semibold text-orange-text hover:underline" onClick={() => set({ categories: p.categories.filter((_, j) => j !== i) })}>
+          <button
+            className="text-[13px] font-semibold text-orange-text hover:underline"
+            onClick={async () => {
+              if (await askConfirm({ title: `Delete the category "${c.name}"?`, message: "Emails marked with it keep the mark, but it no longer shows.", confirmLabel: "Delete", danger: true })) set({ categories: p.categories.filter((_, j) => j !== i) });
+            }}
+          >
             Delete
           </button>
         </div>
