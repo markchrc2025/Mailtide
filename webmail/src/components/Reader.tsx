@@ -8,6 +8,7 @@ import {
   fileSize,
   formatAddress,
   initials,
+  fullDate,
   longDate,
   shortDate,
   prefixSubject,
@@ -19,6 +20,7 @@ import { Archive, Back, Clip, Forward, High, Low, Mail, Reply, ReplyAll, Spam, S
 import { LogoMark } from "./Logo";
 import type { Draft } from "./Composer";
 import { hasQuote } from "@/lib/thread";
+import { RecipientDetails, RecipientLine } from "./MessageDetails";
 
 type Props = {
   message: FullMessage | null;
@@ -298,12 +300,12 @@ function MessageCard({
   const frame = useRef<HTMLIFrameElement>(null);
   const [open, setOpen] = useState(defaultOpen);
   const [showQuote, setShowQuote] = useState(false);
+  const [details, setDetails] = useState(false);
   const [height, setHeight] = useState(120);
   const sender = m.from[0];
   const [bg, fg] = avatarColors(sender?.address || "?");
   const btn = "flex h-9 items-center gap-1.5 rounded-[9px] border border-line bg-white px-3 text-[13px] font-medium text-ink hover:bg-bg";
   const quoted = hasQuote(m.html);
-  const toLine = m.to.map((a) => (me && a.address.toLowerCase() === me.toLowerCase() ? "me" : displayName(a))).join(", ") || "undisclosed";
   const srcDoc = `<!doctype html><html><head><meta charset="utf-8"><base target="_blank"><style>
     body{margin:0;font-family:'Hanken Grotesk',Arial,sans-serif;font-size:14px;line-height:1.6;color:#2A2420;word-wrap:break-word;overflow-wrap:anywhere}
     img{max-width:100%;height:auto} a{color:#B04A22} blockquote{margin:0 0 0 .6em;padding-left:.8em;border-left:3px solid #ECE6DD;color:#6B6259}
@@ -344,10 +346,7 @@ function MessageCard({
             <b className="truncate text-sm font-semibold">{displayName(sender)}</b>
             {m.folder !== openFolder && <span className="rounded-md bg-sand px-1.5 text-[11px] text-muted">{m.folder === "INBOX" ? "Inbox" : m.folder}</span>}
           </span>
-          <span className="truncate text-[12.5px] text-muted" title={[...m.to, ...m.cc].map(formatAddress).join(", ")}>
-            {sender?.address} · to {toLine}
-            {m.cc.length > 0 && `, cc ${m.cc.map(displayName).join(", ")}`}
-          </span>
+          <RecipientLine m={m} me={me} open={details} onToggle={() => setDetails((v) => !v)} />
         </div>
         {m.importance === "high" && (
           <span className="flex flex-none items-center gap-1 text-[12.5px] font-semibold text-[#B3261E]" title="Sent with high importance">
@@ -363,6 +362,7 @@ function MessageCard({
         )}
         <span className="flex-none text-xs text-muted">{longDate(m.date)}</span>
       </div>
+      {details && <RecipientDetails m={m} me={me} fullDate={fullDate(m.date)} onCompose={onCompose} />}
       <iframe
         ref={frame}
         title={`Email from ${displayName(sender)}`}

@@ -40,6 +40,10 @@ export async function parseOne(c: ImapFlow, folder: string, uid: number, markSee
     to: list(p.to),
     cc: list(p.cc),
     replyTo: list(p.replyTo),
+    // Bcc is only ever present on emails this mailbox sent itself.
+    bcc: list(p.bcc),
+    // Every Delivered-To line, top (newest) first: shows how a forwarded email reached this mailbox.
+    deliveredTo: p.headerLines.filter((h) => h.key === "delivered-to").map((h) => h.line.replace(/^delivered-to:\s*/i, "").replace(/[<>]/g, "").trim()).slice(0, 5),
     date: (p.date || new Date()).toISOString(),
     messageId: p.messageId || null,
     inReplyTo: (p.inReplyTo as string | undefined) || null,

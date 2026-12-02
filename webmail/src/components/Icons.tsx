@@ -130,6 +130,7 @@ export const Signature = mk('<path d="M3 17c3-6 5-9 6.5-8s-2 7 0 7 3-4 4.5-4 0 4
 export const Check = mk('<path d="M5 12.5l4.5 4.5L19 7.5"/>');
 // Added for the full ribbon (0.7.0).
 export const ChevronUp = mk('<path d="M6 15l6-6 6 6"/>');
+export const CopyIcon = mk('<rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1"/>');
 export const Undo = mk('<path d="M8 6L4 10l4 4"/><path d="M4 10h10a5 5 0 0 1 0 10h-3"/>');
 export const Redo = mk('<path d="M16 6l4 4-4 4"/><path d="M20 10H10a5 5 0 0 0 0 10h3"/>');
 export const Print = mk('<path d="M7 9V4h10v5"/><rect x="4" y="9" width="16" height="8" rx="2"/><path d="M7 14h10v6H7z"/>');

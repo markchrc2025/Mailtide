@@ -30,6 +30,10 @@ export type FullMessage = {
   to: Address[];
   cc: Address[];
   replyTo: Address[];
+  /** Only on emails this mailbox sent. */
+  bcc?: Address[];
+  /** Delivered-To headers, newest first. */
+  deliveredTo?: string[];
   date: string;
   messageId: string | null;
   inReplyTo?: string | null;
@@ -139,6 +143,14 @@ export function longDate(iso: string): string {
   const d = new Date(iso);
   if (isNaN(d.getTime())) return "";
   return `${formatDay(partsOf(d), DP.dateFormat)}, ${clock(d)}`;
+}
+
+/** The full date in the details: "Wednesday, 2 December 2026, 2:05 AM" in the chosen time zone and clock. */
+export function fullDate(iso: string): string {
+  const d = new Date(iso);
+  if (isNaN(d.getTime())) return "";
+  const day = d.toLocaleDateString("en-GB", { timeZone: DP.timeZone, weekday: "long", day: "numeric", month: "long", year: "numeric" });
+  return `${day}, ${clock(d)}`;
 }
 
 export function fileSize(n: number): string {
