@@ -8,6 +8,7 @@ import { config } from "@/lib/config";
 import { cleanOutgoing, textToHtml } from "@/lib/mail";
 import { boxFor } from "@/lib/shared";
 import { hasDb, q } from "@/lib/db";
+import { loadUpload, MAX_TOTAL, removeUpload } from "@/lib/uploads";
 
 const Addr = z.string().trim().email().max(254);
 const Body = z.object({
@@ -27,13 +28,24 @@ const Body = z.object({
   replyFolder: z.string().max(300).optional(),
   draftUid: z.number().int().positive().optional(),
   threadKey: z.string().max(300).optional(),
+  /**
+   * Each attachment is a file uploaded while writing (uploadId, MTD-137; forwarded and reopened-draft
+   * attachments are copied into uploads on the server), or small inline data.
+   */
   attachments: z
-    .array(z.object({ filename: z.string().max(255), contentType: z.string().max(200), data: z.string() }))
-    .max(20)
+    .array(
+      z.object({
+        filename: z.string().max(255),
+        contentType: z.string().max(200).default("application/octet-stream"),
+        data: z.string().optional(),
+        uploadId: z.string().max(64).optional(),
+      }),
+    )
+    .max(50)
     .default([]),
 });
 
-const MAX_ATTACH = 20 * 1024 * 1024;
+const MAX_ATTACH = MAX_TOTAL;
 
 export const POST = authed(async (user, req: Request) => {
   const parsed = Body.safeParse(await req.json().catch(() => null));
@@ -62,8 +74,19 @@ export const POST = authed(async (user, req: Request) => {
   }
   if (b.mode === "send" && b.to.length + b.cc.length + b.bcc.length === 0) return fail("Add at least one recipient.");
 
-  const files = b.attachments.map((a) => ({ filename: a.filename, contentType: a.contentType, content: Buffer.from(a.data, "base64") }));
-  if (files.reduce((s, f) => s + f.content.length, 0) > MAX_ATTACH) return fail("Attachments can be up to 20 MB in total.");
+  const files: { filename: string; contentType: string; content: Buffer }[] = [];
+  const uploaded: string[] = [];
+  for (const a of b.attachments) {
+    if (a.uploadId) {
+      const up = await loadUpload(user.email, a.uploadId);
+      if (!up) return fail(`"${a.filename}" is no longer on the server. Remove it and attach it again.`, 410);
+      files.push({ filename: up.meta.filename, contentType: up.meta.contentType, content: up.content });
+      uploaded.push(a.uploadId);
+    } else if (a.data) {
+      files.push({ filename: a.filename, contentType: a.contentType, content: Buffer.from(a.data, "base64") });
+    }
+  }
+  if (files.reduce((s, f) => s + f.content.length, 0) > MAX_ATTACH) return fail("Attachments can be up to 25 MB in total.");
 
   const from = shared ? { name: shared.name, address: box.email } : b.fromName ? { name: b.fromName, address: user.email } : user.email;
   const sentBy = shared?.options?.sentByLine && b.mode === "send" ? `Sent by ${user.name || user.email}` : "";
@@ -144,5 +167,7 @@ export const POST = authed(async (user, req: Request) => {
     ).catch(() => null);
     await q("delete from presence where mailbox = $1 and thread = $2 and member = $3", [box.email, b.threadKey, user.email]).catch(() => null);
   }
+  // Sent: the uploaded copies are no longer needed. A draft keeps them for the next save or the send.
+  if (b.mode === "send") await Promise.all(uploaded.map((id) => removeUpload(user.email, id).catch(() => undefined)));
   return json({ ok: true, mode: b.mode, draftUid: savedUid });
 });

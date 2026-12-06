@@ -5,6 +5,7 @@ import { createPortal } from "react-dom";
 import { api, fileSize, splitAddresses, type Attachment, timeOfDay } from "@/lib/client";
 import { EMAIL_FONTS, FONT_SIZES, QUOTE_ATTR, SAID_STYLE, SIG_ATTR, defaultSignature, fontNameOf, sizeLabelOf, escapeHtml, initialBodyHtml, isEmail, linesToHtml, type Importance, type SignatureData, type Suggestion } from "@/lib/compose";
 import { printEmail } from "@/lib/print";
+import { MAX_TOTAL, dragHasFiles, fitFiles, mb, parseAttachmentUrl, sendGate, statusLine, usedBytes, type AttachStatus } from "@/lib/attach";
 import { askConfirm, askText } from "./Dialogs";
 import {
   AlignCenter,
@@ -18,6 +19,7 @@ import {
   Clip,
   Clock,
   Close,
+  Upload as UploadIcon,
   Emoji,
   High,
   Indent,
@@ -58,6 +60,8 @@ export type Draft = {
   replyFolder?: string;
   draftUid?: number;
   forwardAttachments?: Attachment[];
+  /** Attachments of a saved draft that is opened again (copied on the server, MTD-137). */
+  attachments?: Attachment[];
   /** Send from this address (a shared mailbox the person may send as). */
   from?: string;
   /** Conversation key, so a shared mailbox can show who replied. */
@@ -71,13 +75,31 @@ export type FromOption = { address: string; label: string };
 /** The ribbon tabs that belong to the email being written. */
 export const COMPOSE_TABS = ["Message", "Insert", "Format text", "Options"] as const;
 
-type FileItem = { filename: string; contentType: string; size: number; data: string };
+/**
+ * One attachment (MTD-137). New files upload in pieces as soon as they are added; files of a forwarded
+ * email or a reopened draft are copied on the server. Sending only names the uploads.
+ */
+type FileItem = {
+  key: string;
+  filename: string;
+  contentType: string;
+  size: number;
+  status: AttachStatus;
+  progress: number;
+  uploadId?: string;
+  error?: string;
+  /** The picked file, kept for Retry. */
+  file?: File;
+  /** Came with the email when it opened (forward or saved draft). */
+  initial?: boolean;
+  copy?: { uid: number; index: number; folder: string; mbox: string };
+};
 type MenuKind = "send" | "sig" | "emoji" | "color" | "highlight";
 type MenuState = { kind: MenuKind; rect: DOMRect } | null;
 
-const MAX = 20 * 1024 * 1024;
-/** Above this, a draft is only saved when the person asks, so large files are not uploaded again and again. */
-const AUTOSAVE_MAX = 5 * 1024 * 1024;
+const CHUNK = 1024 * 1024;
+let fileSeq = 0;
+const nextKey = () => `f${Date.now().toString(36)}${(fileSeq++).toString(36)}`;
 const AUTOSAVE_AFTER_MS = 8000;
 const FONT_OPTIONS = EMAIL_FONTS.map((f) => ({ value: f.name, label: f.name, style: { fontFamily: f.stack } }));
 const SIZE_OPTIONS = FONT_SIZES.map((z) => ({ value: z.label, label: z.label }));
@@ -85,12 +107,6 @@ const COLORS = ["#2A2420", "#B3261E", "#A3431D", "#2C6B3A", "#2F5B8A", "#6B3FA0"
 const HIGHLIGHTS = ["#FFF200", "#C8F7C5", "#CFE8FF", "#FFD6E7", "#FFE0B2"];
 const EMOJI = "😀 😊 😂 🙂 😉 😍 🤔 😅 😢 😮 👍 👎 🙏 👏 💪 🙌 🎉 🔥 ⭐ ✅ ❌ ⚠️ 💡 📌 📎 📅 ⏰ ✉️ 📞 💬 ❤️ 👋".split(" ");
 
-function toBase64(buf: ArrayBuffer): string {
-  let bin = "";
-  const bytes = new Uint8Array(buf);
-  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
-  return btoa(bin);
-}
 
 const clock = (d: Date) => timeOfDay(d);
 /** The body as it is sent: a line formatted with Quote becomes a styled block, quoted history stays as it is. */
@@ -234,7 +250,18 @@ export default function Composer({
   const [subject, setSubject] = useState(initial.subject ?? "");
   const [firstHtml] = useState(() => initial.html || initialBodyHtml(initial.text ?? "", ""));
   const [html, setHtml] = useState(firstHtml);
-  const [files, setFiles] = useState<FileItem[]>([]);
+  const [files, setFiles] = useState<FileItem[]>(() =>
+    (initial.attachments ?? initial.forwardAttachments ?? []).flatMap((a) => {
+      const c = parseAttachmentUrl(a.url);
+      return c ? [{ key: nextKey(), filename: a.filename, contentType: a.contentType, size: a.size, status: "uploading" as const, progress: 0, initial: true, copy: c }] : [];
+    }),
+  );
+  const filesRef = useRef(files);
+  filesRef.current = files;
+  const aborts = useRef(new Map<string, AbortController>());
+  const [dragging, setDragging] = useState(false);
+  const dragDepth = useRef(0);
+  const [waitSend, setWaitSend] = useState(false);
   const [importance, setImportance] = useState<Importance>(initial.importance ?? "normal");
   const [plain, setPlain] = useState(!!initial.plain);
   const [busy, setBusy] = useState<"" | "send" | "draft" | "discard">("");
@@ -255,14 +282,15 @@ export default function Composer({
   const draftUid = useRef<number | undefined>(initial.draftUid);
   const inflight = useRef<Promise<unknown> | null>(null);
 
-  const snapshot = () => JSON.stringify([from, to, cc, bcc, subject, html, importance, plain, files.map((f) => f.filename + f.size)]);
+  const snapshot = () => JSON.stringify([from, to, cc, bcc, subject, html, importance, plain, files.map((f) => (f.initial ? `i:${f.filename}${f.size}` : `${f.key}:${f.status === "done" ? f.uploadId : ""}`))]);
   /** What the email looked like when it opened (after the signature went in) and at the last save. */
   const opened = useRef<string | null>(initial.draftUid ? snapshot() : null);
   const saved = useRef<string | null>(initial.draftUid ? snapshot() : null);
   const now = snapshot();
   const changed = opened.current !== null && now !== opened.current;
   const unsaved = changed && now !== saved.current;
-  const total = files.reduce((s, f) => s + f.size, 0);
+  const total = usedBytes(files);
+  const gate = sendGate(files);
 
   const mySigs = (signatures?.signatures ?? []).filter((s) => s.mailbox === from.toLowerCase());
 
@@ -300,38 +328,78 @@ export default function Composer({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [subject]);
 
-  // Bring along the original attachments when forwarding.
-  useEffect(() => {
-    if (!initial.forwardAttachments?.length) return;
-    (async () => {
-      const got: FileItem[] = [];
-      for (const a of initial.forwardAttachments!) {
-        try {
-          const r = await fetch(`${a.url}&download=1`);
-          got.push({ filename: a.filename, contentType: a.contentType, size: a.size, data: toBase64(await r.arrayBuffer()) });
-        } catch {
-          /* skip one that cannot be fetched */
-        }
-      }
-      setFiles((f) => [...f, ...got]);
-      // Files that came with the forward are part of how the email opened.
-      opened.current = null;
-    })();
-  }, [initial.forwardAttachments]);
+  const patch = (key: string, change: Partial<FileItem>) => setFiles((cur) => cur.map((f) => (f.key === key ? { ...f, ...change } : f)));
 
-  async function addFiles(list: FileList | null) {
-    if (!list) return;
-    const next: FileItem[] = [];
-    let sum = total;
-    for (const f of Array.from(list)) {
-      sum += f.size;
-      if (sum > MAX) {
-        setError("Attachments can be up to 20 MB in total.");
-        break;
-      }
-      next.push({ filename: f.name, contentType: f.type || "application/octet-stream", size: f.size, data: toBase64(await f.arrayBuffer()) });
+  // Attachments of a forwarded email or a reopened draft: copied into uploads on the server.
+  useEffect(() => {
+    for (const f of filesRef.current) {
+      if (!f.copy || f.uploadId) continue;
+      const c = f.copy;
+      api<{ id: string }>(c.mbox ? `/api/uploads?mbox=${encodeURIComponent(c.mbox)}` : "/api/uploads", { method: "POST", body: JSON.stringify({ copy: { uid: c.uid, folder: c.folder, index: c.index } }) }).then(
+        (r) => patch(f.key, { uploadId: r.id, status: "done", progress: 1 }),
+        (e) => patch(f.key, { status: "failed", error: `Could not bring this file along. ${(e as Error).message}` }),
+      );
     }
-    setFiles((cur) => [...cur, ...next]);
+    // Runs once, for the files the email opened with.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  /** Uploads one picked file in 1 MB pieces; each piece is retried a few times before giving up. */
+  async function upload(key: string, file: File) {
+    const ctl = new AbortController();
+    aborts.current.set(key, ctl);
+    try {
+      const start = await api<{ id: string }>("/api/uploads", { method: "POST", body: JSON.stringify({ filename: file.name, contentType: file.type, size: file.size }), signal: ctl.signal });
+      patch(key, { uploadId: start.id });
+      let offset = 0;
+      while (offset < file.size) {
+        const piece = file.slice(offset, offset + CHUNK);
+        let tries = 0;
+        for (;;) {
+          try {
+            const res = await fetch(`/api/uploads?id=${start.id}&offset=${offset}`, { method: "PUT", headers: { "Content-Type": "application/octet-stream" }, body: piece, signal: ctl.signal, cache: "no-store" });
+            const data = (await res.json().catch(() => ({}))) as { received?: number; error?: string };
+            if (!res.ok) throw new Error(data.error || "Upload failed.");
+            offset = data.received ?? offset + piece.size;
+            break;
+          } catch (e) {
+            if (ctl.signal.aborted || ++tries >= 4) throw e;
+            await new Promise((r) => setTimeout(r, 1000 * tries));
+          }
+        }
+        patch(key, { progress: file.size ? offset / file.size : 1 });
+      }
+      patch(key, { status: "done", progress: 1 });
+    } catch (e) {
+      if (!ctl.signal.aborted) patch(key, { status: "failed", error: /expired|order|larger/i.test((e as Error).message) ? (e as Error).message : undefined });
+    } finally {
+      aborts.current.delete(key);
+    }
+  }
+
+  function removeFile(key: string) {
+    const f = filesRef.current.find((x) => x.key === key);
+    aborts.current.get(key)?.abort();
+    setFiles((cur) => cur.filter((x) => x.key !== key));
+    if (f?.uploadId && !f.initial) api(`/api/uploads?id=${f.uploadId}`, { method: "DELETE" }).catch(() => undefined);
+  }
+
+  function retryFile(key: string) {
+    const f = filesRef.current.find((x) => x.key === key);
+    if (!f?.file) return;
+    patch(key, { status: "uploading", progress: 0, error: undefined, uploadId: undefined });
+    upload(key, f.file);
+  }
+
+  /** Adds picked, dropped or pasted files: those that fit the 25 MB start uploading at once. */
+  function addFiles(list: FileList | File[] | null) {
+    const picked = Array.from(list ?? []);
+    if (!picked.length) return;
+    const { take, message } = fitFiles(picked, usedBytes(filesRef.current), MAX_TOTAL);
+    setError(message);
+    const items: FileItem[] = take.map((file) => ({ key: nextKey(), filename: file.name, contentType: file.type || "application/octet-stream", size: file.size, status: "uploading", progress: 0, file }));
+    setFiles((cur) => [...cur, ...items]);
+    for (const it of items) upload(it.key, it.file!);
   }
 
   /** The address lists, with anything typed but not yet locked in. A hidden line is not sent to. */
@@ -365,7 +433,7 @@ export default function Composer({
           replyFolder: initial.replyFolder,
           draftUid: draftUid.current,
           threadKey: own ? undefined : initial.threadKey,
-          attachments: mode === "discard" ? [] : files.map(({ filename, contentType, data }) => ({ filename, contentType, data })),
+          attachments: mode === "discard" ? [] : files.filter((f) => f.status === "done" && f.uploadId).map((f) => ({ filename: f.filename, contentType: f.contentType, uploadId: f.uploadId })),
         }),
       });
     },
@@ -399,24 +467,52 @@ export default function Composer({
   const saveRef = useRef(save);
   saveRef.current = save;
   useEffect(() => {
-    if (!unsaved || busy || autoOff || total > AUTOSAVE_MAX) return;
+    if (!unsaved || busy || autoOff || gate === "wait") return;
     const id = window.setTimeout(() => saveRef.current(), AUTOSAVE_AFTER_MS);
     return () => window.clearTimeout(id);
-  }, [now, unsaved, busy, autoOff, total]);
+  }, [now, unsaved, busy, autoOff, gate]);
 
   // A message about the address lines goes away once those lines change.
   useEffect(() => {
     setError((e) => (e === NO_RECIPIENT || e === BAD_ADDRESS ? "" : e));
   }, [to, cc, bcc]);
 
+  // Send pressed while files were still uploading: send once they are all up, stop if one fails.
+  // The address lists from the moment Send was pressed; the newest finishSend runs with them, so it
+  // sends the uploads as they are now, not as they were when Send was pressed.
+  const pendingL = useRef<{ to: string[]; cc: string[]; bcc: string[] } | null>(null);
+  const finishRef = useRef<(l: { to: string[]; cc: string[]; bcc: string[] }) => Promise<void>>(async () => undefined);
+  useEffect(() => {
+    if (!waitSend) return;
+    if (gate === "failed") {
+      setWaitSend(false);
+      setError("A file did not upload. Retry it or remove it, then send again.");
+    } else if (gate === "ready") {
+      setWaitSend(false);
+      if (pendingL.current) finishRef.current(pendingL.current);
+    }
+  }, [waitSend, gate]);
+
   async function send() {
     setError("");
     setMenu(null);
+    if (gate === "failed") return setError("A file did not upload. Retry it or remove it, then send again.");
     const l = lists();
     const all = [...l.to, ...l.cc, ...l.bcc];
     if (all.length === 0) return setError(NO_RECIPIENT);
     if (all.some((a) => !isEmail(a))) return setError(BAD_ADDRESS);
     if (!subject.trim() && !(await askConfirm({ title: "Send without a subject?", confirmLabel: "Send anyway" }))) return;
+    if (gate === "wait") {
+      // Checks above are done; the rest runs when the last file is up.
+      pendingL.current = l;
+      setWaitSend(true);
+      return;
+    }
+    await finishSend(l);
+  }
+
+  finishRef.current = (l) => finishSend(l);
+  async function finishSend(l: { to: string[]; cc: string[]; bcc: string[] }) {
     // Settings, Mail, Compose: warn when the text mentions an attachment but none is added.
     const text = rich.current?.root()?.innerText ?? "";
     if (prefs.warnAttach && files.length === 0 && /\b(attach(ed|ment|ments|ing)?|enclosed|nakalakip|naka-attach)\b/i.test(`${subject}\n${text.split(/\n-{2,}|\nOn .+wrote:/)[0]}`)) {
@@ -732,7 +828,7 @@ export default function Composer({
       </RibbonRow>
     ) : null;
 
-  const status = busy === "draft" ? "Saving draft..." : savedAt ? `Draft saved at ${clock(savedAt)}` : total > AUTOSAVE_MAX && unsaved ? "Not saved yet (large attachments)" : "";
+  const status = busy === "draft" ? "Saving draft..." : savedAt ? `Draft saved at ${clock(savedAt)}` : "";
   const title = initial.replyToUid ? "Reply" : subject.startsWith("Fwd") ? "Forward" : "New email";
   const iconBtn = "flex h-9 w-9 items-center justify-center rounded-lg text-ink-soft hover:bg-bg hover:text-ink disabled:opacity-40";
   const tick = (on: boolean) => (
@@ -744,7 +840,41 @@ export default function Composer({
   return (
     <section
       aria-label={title}
-      className={`mx-2.5 min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-line bg-white ${active ? "flex" : "hidden"}`}
+      className={`relative mx-2.5 min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-line bg-white ${active ? "flex" : "hidden"}`}
+      // Drag and drop files anywhere on the email being written (MTD-137).
+      onDragEnterCapture={(e) => {
+        if (!dragHasFiles(e.dataTransfer?.types)) return;
+        e.preventDefault();
+        dragDepth.current += 1;
+        setDragging(true);
+      }}
+      onDragOverCapture={(e) => {
+        if (!dragHasFiles(e.dataTransfer?.types)) return;
+        e.preventDefault();
+        e.dataTransfer.dropEffect = "copy";
+      }}
+      onDragLeaveCapture={(e) => {
+        if (!dragHasFiles(e.dataTransfer?.types)) return;
+        dragDepth.current = Math.max(0, dragDepth.current - 1);
+        if (dragDepth.current === 0) setDragging(false);
+      }}
+      onDropCapture={(e) => {
+        if (!dragHasFiles(e.dataTransfer?.types)) return;
+        // Stop the text area from opening or pasting the file itself.
+        e.preventDefault();
+        e.stopPropagation();
+        dragDepth.current = 0;
+        setDragging(false);
+        addFiles(e.dataTransfer.files);
+      }}
+      // A copied file or screenshot pasted into the email becomes an attachment.
+      onPasteCapture={(e) => {
+        const pasted = Array.from(e.clipboardData?.files ?? []);
+        if (!pasted.length) return;
+        e.preventDefault();
+        e.stopPropagation();
+        addFiles(pasted.map((f, i) => (f.name && f.name !== "image.png" ? f : new File([f], `Pasted image ${new Date().toLocaleString("en-PH").replace(/[/,:]/g, "-")}${pasted.length > 1 ? ` ${i + 1}` : ""}.${(f.type.split("/")[1] || "png").replace("jpeg", "jpg")}`, { type: f.type }))));
+      }}
       onKeyDown={(e) => {
         if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) send();
         if (e.key === "Escape") setMenu(null);
@@ -752,6 +882,13 @@ export default function Composer({
     >
       {active && ribbonSlot && ribbon && createPortal(<RibbonModeContext.Provider value={ribbonMode}>{ribbon}</RibbonModeContext.Provider>, ribbonSlot)}
       <input ref={fileInput} type="file" multiple className="hidden" onChange={(e) => { addFiles(e.target.files); e.target.value = ""; }} />
+      {dragging && (
+        <div aria-hidden="true" className="pointer-events-none absolute inset-2 z-30 flex flex-col items-center justify-center gap-2 rounded-[10px] border-2 border-dashed border-orange bg-[rgba(251,237,230,.92)] text-center text-orange-text">
+          <UploadIcon size={34} />
+          <b className="text-[17px]">Drop files to attach</b>
+          <span className="text-[13px] text-muted">Up to 25 MB in total</span>
+        </div>
+      )}
 
       {active && menu?.kind === "send" && (
         <Menu anchor={menu.rect} onClose={() => setMenu(null)} label="Send options" width={200}>
@@ -838,8 +975,8 @@ export default function Composer({
 
       <div className="flex flex-none items-center gap-1.5 border-b border-line px-3.5 py-2.5">
         <div className="flex flex-none">
-          <button disabled={!!busy} onClick={send} className="flex h-9 items-center gap-2 rounded-l-lg bg-orange px-3.5 text-sm font-semibold text-white hover:bg-orange-press disabled:opacity-60">
-            <Send size={16} /> {busy === "send" ? "Sending..." : "Send"}
+          <button disabled={!!busy || waitSend} onClick={send} className="flex h-9 items-center gap-2 rounded-l-lg bg-orange px-3.5 text-sm font-semibold text-white hover:bg-orange-press disabled:opacity-60">
+            <Send size={16} /> {busy === "send" ? "Sending..." : waitSend ? "Sending when uploads finish..." : "Send"}
           </button>
           <button
             disabled={!!busy}
@@ -913,8 +1050,15 @@ export default function Composer({
                   Undo
                 </button>
               </span>
+            ) : waitSend ? (
+              <span role="status" className="flex flex-none items-center gap-2 text-[12.5px] text-ink-soft">
+                Waiting for {files.filter((f) => f.status === "uploading").length} file{files.filter((f) => f.status === "uploading").length === 1 ? "" : "s"} to finish uploading
+                <button type="button" onClick={() => setWaitSend(false)} className="rounded-md border border-line-strong px-2 py-0.5 font-semibold text-orange-text hover:bg-bg">
+                  Cancel
+                </button>
+              </span>
             ) : (
-              <span role="status" className="flex-none text-[12.5px] text-muted">
+              <span role="status" className="max-w-[45%] flex-none truncate text-[12.5px] text-muted">
                 {status}
               </span>
             )}
@@ -922,16 +1066,52 @@ export default function Composer({
         </div>
         <RichText ref={rich} initialHtml={firstHtml} onChange={setHtml} onState={setAt} label="Message" />
         {files.length > 0 && (
-          <div className="flex flex-none flex-wrap gap-2 px-4 pb-3">
-            {files.map((f, i) => (
-              <span key={i} className="flex items-center gap-2 rounded-lg border border-line bg-paper py-1 pl-2.5 pr-1 text-[12.5px]">
-                <span className="max-w-[180px] truncate font-medium">{f.filename}</span>
-                <span className="text-muted">{fileSize(f.size)}</span>
-                <button aria-label={`Remove ${f.filename}`} onClick={() => setFiles(files.filter((_, j) => j !== i))} className="rounded p-0.5 text-muted hover:bg-sand hover:text-ink">
-                  <Close size={13} />
-                </button>
+          <div className="flex-none px-4 pb-3">
+            <ul className="flex flex-wrap gap-2" aria-label="Attachments">
+              {files.map((f) => {
+                const ext = (f.filename.split(".").pop() || "file").slice(0, 4);
+                const bad = f.status === "failed";
+                return (
+                  <li
+                    key={f.key}
+                    className={`relative flex w-[250px] max-w-full items-center gap-2.5 overflow-hidden rounded-[10px] border px-2 pb-2.5 pt-2 ${bad ? "border-[#E9B4AE] bg-[#FCF1F0]" : "border-line bg-paper"}`}
+                  >
+                    <span className="flex h-9 w-[30px] flex-none items-center justify-center rounded-[5px] bg-[#F3D9CC] text-[10px] font-bold uppercase text-orange-text">{ext}</span>
+                    <span className="flex min-w-0 flex-1 flex-col leading-tight">
+                      <b className="truncate text-[12.5px] font-semibold" title={f.filename}>
+                        {f.filename}
+                      </b>
+                      <span role={bad ? "alert" : undefined} className={`text-[11.5px] ${bad ? "text-[#B3261E]" : f.status === "done" ? "text-[#2E7D4F]" : "text-muted"}`}>
+                        {f.initial && f.status === "uploading" ? `Preparing · ${mb(f.size)}` : statusLine(f, f.error)}
+                      </span>
+                    </span>
+                    {bad && f.file && (
+                      <button type="button" onClick={() => retryFile(f.key)} className="flex-none rounded-md border border-orange-line bg-white px-2 py-0.5 text-[12px] font-semibold text-orange-text hover:bg-orange-soft">
+                        Retry
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      aria-label={f.status === "uploading" ? `Cancel upload of ${f.filename}` : `Remove ${f.filename}`}
+                      title={f.status === "uploading" ? "Cancel" : "Remove"}
+                      onClick={() => removeFile(f.key)}
+                      className="flex-none rounded p-0.5 text-muted hover:bg-sand hover:text-ink"
+                    >
+                      <Close size={13} />
+                    </button>
+                    {f.status === "uploading" && !f.initial && (
+                      <span aria-hidden="true" className="absolute bottom-0 left-0 h-[3px] bg-orange transition-[width] duration-300" style={{ width: `${Math.max(2, f.progress * 100)}%` }} />
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+            <div className="mt-2 flex items-center gap-2 text-[12px] text-muted">
+              <span className="h-[5px] w-[120px] overflow-hidden rounded-full bg-sand" aria-hidden="true">
+                <span className="block h-full bg-orange" style={{ width: `${Math.min(100, (total / MAX_TOTAL) * 100)}%` }} />
               </span>
-            ))}
+              {mb(total)} of 25 MB
+            </div>
           </div>
         )}
         {error && (

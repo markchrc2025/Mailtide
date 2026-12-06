@@ -1184,6 +1184,8 @@ export default function MailApp({ email, build }: { email: string; build: string
         importance: m.importance,
         plain: m.plainDraft,
         draftUid: uid,
+        // The draft's attachments come back too (copied on the server, MTD-137).
+        attachments: m.attachments.length ? m.attachments : undefined,
         inReplyTo: undefined,
       });
     } catch (e) {
