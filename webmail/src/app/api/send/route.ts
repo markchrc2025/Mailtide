@@ -1,3 +1,4 @@
+import { PIN_KEYWORD } from "@/lib/pins";
 import nodemailer from "nodemailer";
 import MailComposer from "nodemailer/lib/mail-composer";
 import { z } from "zod";
@@ -144,6 +145,9 @@ export const POST = authed(async (user, req: Request) => {
       const drafts = await folderFor(c, "drafts");
       const lock = await c.getMailboxLock(drafts);
       try {
+        // A pinned draft stays pinned when a newer save replaces it (MTD-138).
+        const old = savedUid ? await c.fetchOne(String(b.draftUid), { uid: true, flags: true }, { uid: true }) : null;
+        if (savedUid && old && old.flags?.has(PIN_KEYWORD)) await c.messageFlagsAdd(String(savedUid), [PIN_KEYWORD], { uid: true });
         await c.messageDelete(String(b.draftUid), { uid: true });
       } finally {
         lock.release();

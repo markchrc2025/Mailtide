@@ -25,7 +25,6 @@ import {
   Clock,
   Feedback,
   Log,
-  Pin,
   ReadingPaneIcon,
   Search,
   Shield,
@@ -53,6 +52,7 @@ import {
   RoleIcon,
   Spam,
   Star,
+  Pushpin,
   Trash,
 } from "./Icons";
 import { Shell } from "./Shell";
@@ -60,10 +60,11 @@ import Reader, { forwardDraft, replyDraft } from "./Reader";
 import Composer, { COMPOSE_TABS, type Draft, type FromOption } from "./Composer";
 import { linesToHtml, unwrapSent, type SignatureData, type Suggestion } from "@/lib/compose";
 import { printEmail } from "@/lib/print";
-import { Btn, Dropdown, Group, SmallBtn, RibbonModeContext, RibbonRow, Rows, type RibbonMode } from "./Ribbon";
+import { Btn, Dropdown, Group, SmallBtn, Menu as PopMenu, menuItem, RibbonModeContext, RibbonRow, Rows, type RibbonMode } from "./Ribbon";
 import SettingsModal, { type SettingsPage } from "./SettingsModal";
 import { usePrefs } from "@/lib/prefs";
 import { catKey } from "@/lib/prefdefs";
+import { pageCount, pinnedFirst } from "@/lib/pins";
 import { askConfirm } from "./Dialogs";
 
 /** An email being written. Each one has a tab under the reading pane. */
@@ -71,14 +72,18 @@ type OpenDraft = { id: number; draft: Draft; subject: string; savedUid?: number 
 
 type SharedBox = { address: string; name: string; access: "read" | "sendas" | "full"; options: { showReplying?: boolean } };
 type TeamRow = { thread: string; member: string; name: string; started_at?: string; at?: string };
-type ListResp = { total: number; page: number; pageSize: number; messages: MessageRow[] };
-type Toast = { text: string; tone: "ok" | "error" } | null;
+type ListResp = { total: number; pinned?: number; page: number; pageSize: number; messages: MessageRow[] };
+type Toast = { text: string; tone: "ok" | "error"; undo?: () => void } | null;
+/** The right-click menu on a row: where it opened, and the rows it works on. */
+type RowMenu = { rect: DOMRect; row: MessageRow; uids: number[]; move: boolean };
 
 export default function MailApp({ email, build }: { email: string; build: string }) {
   const [folders, setFolders] = useState<Folder[]>([]);
   const [folder, setFolder] = useState("INBOX");
   const [rows, setRows] = useState<MessageRow[]>([]);
   const [total, setTotal] = useState(0);
+  const [pinnedTotal, setPinnedTotal] = useState(0);
+  const [rowMenu, setRowMenu] = useState<RowMenu | null>(null);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(40);
   const [query, setQuery] = useState("");
@@ -131,10 +136,15 @@ export default function MailApp({ email, build }: { email: string; build: string
   const current = folders.find((f) => f.path === folder);
   const role = current?.role ?? (folder === "INBOX" ? "inbox" : "other");
 
-  const flash = useCallback((text: string, tone: "ok" | "error" = "ok") => {
-    setToast({ text, tone });
-    window.setTimeout(() => setToast(null), 3500);
+  const toastTimer = useRef<number | undefined>(undefined);
+  const flash = useCallback((text: string, tone: "ok" | "error" = "ok", undo?: () => void) => {
+    setToast({ text, tone, undo });
+    window.clearTimeout(toastTimer.current);
+    toastTimer.current = window.setTimeout(() => setToast(null), undo ? 7000 : 3500);
   }, []);
+  // Undo belongs to the folder it was offered in.
+  useEffect(() => setToast((t) => (t?.undo ? null : t)), [folder, mbox]);
+  const closeRowMenu = useCallback(() => setRowMenu(null), []);
 
   const loadFolders = useCallback(async () => {
     try {
@@ -161,6 +171,7 @@ export default function MailApp({ email, build }: { email: string; build: string
         if (seq !== listSeq.current) return;
         setRows(r.messages);
         setTotal(r.total);
+        setPinnedTotal(r.pinned ?? 0);
         setPageSize(r.pageSize);
       } catch (e) {
         setListError((e as Error).message);
@@ -269,6 +280,8 @@ export default function MailApp({ email, build }: { email: string; build: string
   useEffect(() => {
     loadList();
   }, [loadList]);
+  const loadListRef = useRef(loadList);
+  loadListRef.current = loadList;
 
   // Settings, General, Notifications: tell the person about new email in the Inbox.
   const inboxNext = useRef(0);
@@ -430,6 +443,31 @@ export default function MailApp({ email, build }: { email: string; build: string
   const actRef = useRef(act);
   actRef.current = act;
 
+  /** Pins to, or takes off, the top of the folder (MTD-138). A conversation is pinned by the row's newest email. */
+  const pin = useCallback(
+    async (on: boolean, picked: number[], undoing = false) => {
+      const uids = on ? [...new Set(picked)] : [...new Set(picked.flatMap((u) => rows.find((r) => (r.uids ?? [r.uid]).includes(u))?.uids ?? [u]))];
+      if (!uids.length) return;
+      try {
+        await api(box("/api/actions"), { method: "POST", body: JSON.stringify({ folder, uids, action: on ? "pin" : "unpin" }) });
+        setRows((rs) => {
+          const next = rs.map((r) => ((r.uids ?? [r.uid]).some((u) => uids.includes(u)) ? { ...r, pinned: on } : r));
+          // An unpinned email goes back to its place by date at once; the reload below then confirms the order.
+          return on ? next : pinnedFirst(next.sort((a, b) => Date.parse(b.date) - Date.parse(a.date) || b.uid - a.uid));
+        });
+        const n = picked.length > 1 ? ` (${picked.length})` : "";
+        if (undoing) flash("Undone");
+        else flash(on ? `Pinned to the top of ${current?.name ?? "this folder"}${n}` : `Unpinned${n}`, "ok", () => pinRef.current(!on, picked, true));
+        loadListRef.current({ quiet: true });
+      } catch (e) {
+        flash((e as Error).message, "error");
+      }
+    },
+    [folder, rows, box, flash, current?.name],
+  );
+  const pinRef = useRef(pin);
+  pinRef.current = pin;
+
   /** Adds or removes a category (an IMAP keyword) on the chosen emails. */
   async function categorize(key: string, on: boolean) {
     const uids = [...new Set(targets.flatMap((u) => rows.find((r) => r.uid === u)?.uids ?? [u]))];
@@ -473,7 +511,12 @@ export default function MailApp({ email, build }: { email: string; build: string
     setActiveQuery(query.trim());
   }
 
-  // Keyboard shortcuts: c compose, / or Ctrl/Cmd+K search, e archive, # delete, j/k move.
+  const targets = checked.size ? [...checked] : selected ? [selected] : [];
+  const targetRows = rows.filter((r) => targets.includes(r.uid));
+  const pinnedAll = (uids: number[]) => uids.length > 0 && uids.every((u) => rows.find((r) => (r.uids ?? [r.uid]).includes(u))?.pinned);
+  const allTargetsPinned = pinnedAll(targets);
+
+  // Keyboard shortcuts: Alt+P pin, c compose, / or Ctrl/Cmd+K search, e archive, # delete, j/k move.
   useEffect(() => {
     function onKey(ev: KeyboardEvent) {
       const t = ev.target as HTMLElement;
@@ -484,6 +527,15 @@ export default function MailApp({ email, build }: { email: string; build: string
       if ((ev.metaKey || ev.ctrlKey) && ev.key.toLowerCase() === "k") {
         ev.preventDefault();
         searchRef.current?.focus();
+        return;
+      }
+      // A ticked box has the focus after picking several emails; that is not typing.
+      const inBox = t instanceof HTMLInputElement && t.type === "checkbox";
+      if (typing && !inBox) return;
+      // ev.code, because Alt+P types another character on a Mac.
+      if (ev.altKey && !ev.ctrlKey && !ev.metaKey && ev.code === "KeyP") {
+        ev.preventDefault();
+        if (targets.length && activeDraft === null) pin(!allTargetsPinned, targets);
         return;
       }
       if (typing) return;
@@ -511,7 +563,7 @@ export default function MailApp({ email, build }: { email: string; build: string
     return () => window.removeEventListener("keydown", onKey);
     // compose reads the open mailbox; it is safe to use the one from this render.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [rows, selected, activeDraft, act, open_, mbox, prefs.shortcuts]);
+  }, [rows, selected, checked, activeDraft, act, pin, open_, mbox, prefs.shortcuts]);
 
   // The writing tabs exist only while an email being written is in front.
   /* One tab for what is being read and one for each email being written, as in Outlook. */
@@ -575,7 +627,7 @@ export default function MailApp({ email, build }: { email: string; build: string
     }
   }
 
-  const pages = Math.max(1, Math.ceil(total / pageSize));
+  const pages = pageCount(total, pinnedTotal, pageSize);
   const inboxUnseen = folders.find((f) => f.role === "inbox")?.unseen ?? 0;
   const allChecked = rows.length > 0 && rows.every((r) => checked.has(r.uid));
   const title = activeQuery ? `Results for "${activeQuery}"` : current?.name ?? "Inbox";
@@ -602,8 +654,6 @@ export default function MailApp({ email, build }: { email: string; build: string
   const visibleRows = notReplied && tracksReplies ? rows.filter((r) => teamStatus(r.key, r.answered)?.tone === "open") : rows;
   const othersReplying = sharedBox && selectedKey ? team.replying.filter((r) => r.thread === selectedKey && r.member !== email) : [];
 
-  const targets = checked.size ? [...checked] : selected ? [selected] : [];
-  const targetRows = rows.filter((r) => targets.includes(r.uid));
   const allTargetsRead = targetRows.length > 0 && targetRows.every((r) => r.seen);
   const allTargetsStarred = targetRows.length > 0 && targetRows.every((r) => r.flagged);
   const moveTargets = folders.filter((f) => f.path !== folder);
@@ -611,8 +661,12 @@ export default function MailApp({ email, build }: { email: string; build: string
 
   // Rows grouped by day, like Outlook (Today, Yesterday, This week...).
   const groups: { label: string; rows: MessageRow[] }[] = [];
+  // Pinned emails come first, in their own group. Search results keep their normal order.
+  const pinnedRows = activeQuery ? [] : visibleRows.filter((r) => r.pinned);
+  if (pinnedRows.length) groups.push({ label: "Pinned", rows: pinnedRows });
   for (const r of visibleRows) {
-    const label = prefs.dateHeaders ? dateGroup(r.date) : "";
+    if (pinnedRows.length && r.pinned) continue;
+    const label = prefs.dateHeaders ? dateGroup(r.date) : pinnedRows.length ? "Other emails" : "";
     const g = groups[groups.length - 1];
     if (g && g.label === label) g.rows.push(r);
     else groups.push({ label, rows: [r] });
@@ -761,7 +815,7 @@ export default function MailApp({ email, build }: { email: string; build: string
                         className="h-[30px] w-[130px] rounded-lg border border-line-strong bg-white px-2 text-[13.5px] text-ink hover:bg-paper"
                       />
                     </span>
-                    <Btn soon icon={<Pin size={17} />} label="Pin" />
+                    <Btn disabled={!targets.length} icon={<Pushpin size={17} filled={allTargetsPinned} />} label={allTargetsPinned ? "Unpin" : "Pin"} title="Keep on top of this folder (Alt+P)" onClick={() => pin(!allTargetsPinned, targets)} />
                     <Btn soon icon={<Clock size={17} />} label="Snooze" caret />
                   </Group>
                   <Group label="Print">
@@ -796,7 +850,7 @@ export default function MailApp({ email, build }: { email: string; build: string
                     <Btn icon={<Pulse size={17} />} label="Connection check" onClick={checkConnection} />
                   </Group>
                   <span className="flex flex-none items-center self-center px-2 text-[13px] text-ink-soft">
-                    {showKeys ? "c new email, / search, j and k next and previous, e archive, # delete, Ctrl+Enter send." : `MailTide ${build}`}
+                    {showKeys ? "c new email, / search, j and k next and previous, e archive, # delete, Alt+P pin or unpin, Ctrl+Enter send." : `MailTide ${build}`}
                   </span>
                 </RibbonRow>
               )}
@@ -916,13 +970,14 @@ export default function MailApp({ email, build }: { email: string; build: string
                 <span className="text-[13px] text-muted">{activeQuery ? "Try other words, a name or an email address." : "New emails will show up here."}</span>
               </div>
             )}
-            {groups.map((g) => {
-              const closed = closedGroups.has(g.label);
+            {groups.map((g, gi) => {
+              const isPinned = pinnedRows.length > 0 && g.rows === pinnedRows;
+              const closed = isPinned ? !prefs.pinnedOpen : closedGroups.has(g.label);
               return (
-                <div key={g.label}>
+                <div key={`${gi}:${g.label}`}>
                   {g.label && (<button
                     onClick={() =>
-                      setClosedGroups((s) => {
+                      isPinned ? setPrefs({ pinnedOpen: closed }) : setClosedGroups((s) => {
                         const n = new Set(s);
                         if (n.has(g.label)) n.delete(g.label);
                         else n.add(g.label);
@@ -934,6 +989,7 @@ export default function MailApp({ email, build }: { email: string; build: string
                   >
                     {closed ? <ChevronRight size={14} /> : <ChevronDown size={14} />}
                     {g.label}
+                    {isPinned && <span className="font-normal text-muted">{g.rows.length}</span>}
                   </button>)}
                   {!closed &&
                     g.rows.map((m) => {
@@ -955,6 +1011,13 @@ export default function MailApp({ email, build }: { email: string; build: string
                             }`}
                             style={rule && !isSel ? { boxShadow: `inset 3px 0 0 ${rule.color}`, background: `${rule.color}14` } : undefined}
                             onClick={() => (role === "drafts" ? openDraft(m.uid) : open_(m.uid))}
+                            onContextMenu={(e) => {
+                              e.preventDefault();
+                              // Right-clicking one of several ticked emails works on all of them, like Outlook.
+                              const uids = checked.has(m.uid) ? [...checked] : [m.uid];
+                              const y = Math.max(8, Math.min(e.clientY, window.innerHeight - 350));
+                              setRowMenu({ rect: new DOMRect(e.clientX, y - 4, 0, 0), row: m, uids, move: false });
+                            }}
                           >
                             {count > 1 ? (
                               <button
@@ -1028,6 +1091,17 @@ export default function MailApp({ email, build }: { email: string; build: string
                               <div className="flex items-center gap-2">
                                 <span className={`flex-1 truncate text-[13px] text-muted ${prefs.preview === "off" ? "invisible h-0" : ""}`}>{m.snippet}</span>
                                 <button
+                                  aria-label="Delete"
+                                  title="Delete"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    act("trash", [m.uid]);
+                                  }}
+                                  className="flex-none text-muted opacity-0 focus-visible:opacity-100 group-hover:opacity-100"
+                                >
+                                  <Trash size={15} />
+                                </button>
+                                <button
                                   aria-label={m.flagged ? "Unstar" : "Star"}
                                   onClick={(e) => {
                                     e.stopPropagation();
@@ -1036,6 +1110,17 @@ export default function MailApp({ email, build }: { email: string; build: string
                                   className={`flex-none ${m.flagged ? "text-[#C7913D]" : "text-line-strong opacity-0 group-hover:opacity-100"}`}
                                 >
                                   <Star size={15} filled={m.flagged} />
+                                </button>
+                                <button
+                                  aria-label={m.pinned ? "Unpin" : "Pin"}
+                                  title={m.pinned ? "Unpin" : "Pin to the top"}
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    pin(!m.pinned, [m.uid]);
+                                  }}
+                                  className={`flex-none ${m.pinned ? "text-orange" : "text-muted opacity-0 focus-visible:opacity-100 group-hover:opacity-100"}`}
+                                >
+                                  <Pushpin size={15} filled={m.pinned} />
                                 </button>
                               </div>
                             </div>
@@ -1146,8 +1231,21 @@ export default function MailApp({ email, build }: { email: string; build: string
           className={`fixed bottom-5 left-1/2 z-50 -translate-x-1/2 rounded-xl px-4 py-2.5 text-[13.5px] font-medium shadow-lg ${toast.tone === "ok" ? "bg-ink text-white" : "bg-orange-text text-white"}`}
         >
           {toast.text}
+          {toast.undo && (
+            <button
+              className="ml-3 font-semibold text-[#FFB08F] hover:underline"
+              onClick={() => {
+                const undo = toast.undo;
+                setToast(null);
+                undo?.();
+              }}
+            >
+              Undo
+            </button>
+          )}
         </div>
       )}
+      {rowMenu && rowMenuView(rowMenu)}
       {settingsPage && (
         <SettingsModal
           email={email}
@@ -1161,6 +1259,59 @@ export default function MailApp({ email, build }: { email: string; build: string
       )}
     </Shell>
   );
+
+  /** The right-click menu on a row (MTD-138). */
+  function rowMenuView({ rect, row, uids, move }: RowMenu) {
+    const picked = rows.filter((r) => uids.includes(r.uid));
+    const read = picked.length > 0 && picked.every((r) => r.seen);
+    const starred = picked.length > 0 && picked.every((r) => r.flagged);
+    const pinned = pinnedAll(uids);
+    const one = uids.length === 1 && role !== "drafts" && canSend;
+    const item = (icon: React.ReactNode, label: string, run: () => void, hint?: string, stay = false) => (
+      <button
+        key={label}
+        role="menuitem"
+        className={menuItem}
+        onClick={() => {
+          if (!stay) setRowMenu(null);
+          run();
+        }}
+      >
+        <span className="flex flex-none text-ink-soft">{icon}</span>
+        <span className="min-w-0 flex-1 truncate">{label}</span>
+        {hint && <span className="flex-none text-xs text-muted">{hint}</span>}
+      </button>
+    );
+    return (
+      <PopMenu anchor={rect} onClose={closeRowMenu} label={move ? "Move to folder" : "Email actions"} width={220}>
+        {move ? (
+          moveTargets.map((f) => <div key={f.path}>{item(<RoleIcon role={f.role} />, f.name, () => act("move", uids, f.path))}</div>)
+        ) : (
+          <>
+            {one && item(<Reply size={16} />, "Reply", () => answer(row, false))}
+            {one && item(<Forward size={16} />, "Forward", () => answer(row, true))}
+            {item(<EnvelopeOpen size={16} />, read ? "Mark as unread" : "Mark as read", () => act(read ? "unread" : "read", uids))}
+            {item(<Star size={16} filled={starred} />, starred ? "Unstar" : "Star", () => act(starred ? "unflag" : "flag", uids))}
+            {item(<Pushpin size={16} filled={pinned} />, pinned ? "Unpin" : "Pin", () => pin(!pinned, uids), "Alt+P")}
+            {item(<FolderIcon size={16} />, "Move to", () => setRowMenu({ rect, row, uids, move: true }), undefined, true)}
+            {item(<Trash size={16} />, role === "trash" ? "Delete for good" : "Delete", () => act("trash", uids))}
+          </>
+        )}
+      </PopMenu>
+    );
+  }
+
+  /** Reply to or forward a row from its right-click menu, without opening it first. */
+  async function answer(row: MessageRow, fwd: boolean) {
+    try {
+      const m = await api<FullMessage>(box(`/api/messages/${row.uid}?folder=${encodeURIComponent(folder)}`));
+      if (mbox) m.attachments = m.attachments.map((a) => ({ ...a, url: `${a.url}&mbox=${encodeURIComponent(mbox)}` }));
+      const d = fwd ? forwardDraft(m) : replyDraft(m, email, false);
+      openComposer(sharedBox ? { ...d, from: sharedBox.address, threadKey: d.replyToUid ? row.key : undefined } : d);
+    } catch (e) {
+      flash((e as Error).message, "error");
+    }
+  }
 
   function latestFromOthers(): FullMessage {
     const msgs = thread.length ? thread : message ? [message] : [];

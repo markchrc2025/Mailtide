@@ -4,11 +4,12 @@ import { authed, fail, json } from "@/lib/http";
 import { withFolder, withImap } from "@/lib/imap";
 import { folderFor } from "@/lib/folders";
 import { folderRole } from "@/lib/mail";
+import { PIN_KEYWORD } from "@/lib/pins";
 
 const Body = z.object({
   folder: z.string().min(1).max(300),
   uids: z.array(z.number().int().positive()).min(1).max(500),
-  action: z.enum(["read", "unread", "flag", "unflag", "archive", "trash", "spam", "notspam", "move", "cat", "uncat"]),
+  action: z.enum(["read", "unread", "flag", "unflag", "archive", "trash", "spam", "notspam", "move", "cat", "uncat", "pin", "unpin"]),
   target: z.string().min(1).max(300).optional(),
 });
 
@@ -55,7 +56,16 @@ export const POST = authed(async (user, req: Request) => {
       case "uncat":
         await c.messageFlagsRemove(set, [target!], { uid: true });
         break;
+      case "pin":
+        // messageFlagsAdd answers false when the server refuses the keyword.
+        if (!(await c.messageFlagsAdd(set, [PIN_KEYWORD], { uid: true }))) throw new Error("The pin was not saved.");
+        break;
+      case "unpin":
+        await c.messageFlagsRemove(set, [PIN_KEYWORD], { uid: true });
+        break;
       default:
+        // Deleting an email takes its pin off, so it is not still pinned in Trash.
+        if (action === "trash" && dest !== "__delete__") await c.messageFlagsRemove(set, [PIN_KEYWORD], { uid: true });
         if (dest === "__delete__") await c.messageDelete(set, { uid: true });
         else if (dest && dest !== folder) await c.messageMove(set, dest, { uid: true });
     }

@@ -12,6 +12,7 @@ export type MessageRow = {
   seen: boolean;
   cats?: string[];
   flagged: boolean;
+  pinned?: boolean;
   answered: boolean;
   attachments: boolean;
   snippet: string;

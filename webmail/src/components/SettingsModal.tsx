@@ -317,6 +317,7 @@ const KEYS: [string, string][] = [
   ["j / k", "Next and previous email"],
   ["e", "Archive"],
   ["#", "Delete"],
+  ["Alt+P", "Pin or unpin"],
   ["Esc", "Close"],
 ];
 

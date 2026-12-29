@@ -320,6 +320,7 @@ export function TopBar({
               ["j / k", "Next and previous"],
               ["e", "Archive"],
               ["#", "Delete"],
+              ["Alt+P", "Pin or unpin"],
               ["Esc", "Close"],
             ].map(([k, v]) => (
               <div key={k} className="contents">

@@ -186,7 +186,7 @@ export function Menu({ anchor, onClose, label, width = 240, children }: { anchor
   }, [onClose]);
   return (
     <>
-      <div className="fixed inset-0 z-[60]" onMouseDown={(e) => { e.preventDefault(); onClose(); }} />
+      <div className="fixed inset-0 z-[60]" onMouseDown={(e) => { e.preventDefault(); onClose(); }} onContextMenu={(e) => e.preventDefault()} />
       <div
         role="menu"
         aria-label={label}

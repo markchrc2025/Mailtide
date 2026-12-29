@@ -83,6 +83,7 @@ export type ListRow = {
   date: string;
   seen: boolean;
   flagged: boolean;
+  pinned?: boolean;
   attachments: boolean;
   messageId?: string | null;
   inReplyTo?: string | null;
@@ -134,6 +135,7 @@ export function groupRows<T extends ListRow>(rows: T[]): Array<T & { uids: numbe
       ...lead,
       seen: members.every((m) => m.seen),
       flagged: members.some((m) => m.flagged),
+      pinned: members.some((m) => m.pinned),
       attachments: members.some((m) => m.attachments),
       uids: members.map((m) => m.uid),
       count: members.length,

@@ -9,6 +9,7 @@ export type Prefs = {
   dateHeaders: boolean;
   preview: "off" | "1";
   folderPaneOpen: boolean;
+  pinnedOpen: boolean;
   favorites: boolean;
   weekStart: 0 | 1;
   calendarView: "auto" | "day" | "workweek" | "week" | "month";
@@ -51,6 +52,7 @@ export const DEFAULT_PREFS: Prefs = {
   dateHeaders: true,
   preview: "1",
   folderPaneOpen: true,
+  pinnedOpen: true,
   favorites: true,
   weekStart: 0,
   calendarView: "auto",

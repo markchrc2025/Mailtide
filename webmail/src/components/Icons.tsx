@@ -24,6 +24,10 @@ export const Inbox = ({ size, className }: P) => (
 export const Star = ({ size, className, filled }: P & { filled?: boolean }) => (
   <svg {...base(size)} className={className} fill={filled ? "currentColor" : "none"}><path d="M12 4l2.4 5 5.4.6-4 3.7 1.1 5.4L12 16l-4.9 2.7 1.1-5.4-4-3.7 5.4-.6z" /></svg>
 );
+/** The pin for "keep this email on top" (Pin is the map pin). */
+export const Pushpin = ({ size, className, filled }: P & { filled?: boolean }) => (
+  <svg {...base(size)} className={className} fill={filled ? "currentColor" : "none"}><path d="M9 3h6l-1 6 3 3H7l3-3z" /><path d="M12 12v9" /></svg>
+);
 export const Send = ({ size, className }: P) => (
   <svg {...base(size)} className={className}><path d="M4 12l16-8-6 16-2.5-6.5z" /><path d="M11.5 13.5L20 4" /></svg>
 );
