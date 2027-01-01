@@ -2,6 +2,7 @@
 import Link from "next/link";
 import { Dropdown } from "./Ribbon";
 import { useCallback, useEffect, useState } from "react";
+import { splitRecords } from "@/lib/domainrules";
 import { api } from "@/lib/client";
 import { askConfirm } from "./Dialogs";
 import { TopBar } from "./Shell";
@@ -1159,7 +1160,7 @@ function DomainsPage({ flash }: { flash: (t: string) => void }) {
               {data.domains.map((d) => (
                 <tr key={d.name}>
                   <td className={`${td} font-semibold`}>{d.name}</td>
-                  <td className={td}>{d.ok ? <Chip>Live</Chip> : <Chip tone="warn">Check DNS</Chip>}</td>
+                  <td className={td}>{!d.active ? <Chip tone="muted">Not receiving</Chip> : d.ok ? <Chip>Live</Chip> : <Chip tone="warn">Check DNS</Chip>}</td>
                   {[0, 1, 2, 3].map((i) => (
                     <td key={i} className={td}>
                       {pass(d.checks[i])}
@@ -1179,10 +1180,50 @@ function DomainsPage({ flash }: { flash: (t: string) => void }) {
       )}
       {cur && (
         <CardBox title={`${cur.name}: DNS records`} icon={<Globe size={18} />}>
-          <Records checks={cur.checks} />
+          {cur.active ? (
+            <Records checks={cur.checks} />
+          ) : (
+            <NotReceiving d={cur} flash={flash} reload={load} />
+          )}
         </CardBox>
       )}
       {connect && <ConnectDomain onClose={() => setConnect(false)} onDone={() => { load(); }} flash={flash} />}
+    </>
+  );
+}
+
+/** A proved domain that the mail server does not take mail for yet: mailboxes first, then receiving, then the MX (MTD-142). */
+function NotReceiving({ d, flash, reload }: { d: Dom; flash: (t: string) => void; reload: () => void }) {
+  const [busy, setBusy] = useState(false);
+  async function turnOn() {
+    if (!(await askConfirm({ title: `Turn on receiving for ${d.name}?`, message: "Do this on the day you switch. Right after this, change the MX and SPF records of the domain.", confirmLabel: "Turn on receiving" }))) return;
+    setBusy(true);
+    try {
+      await api("/api/admin/domains", { method: "POST", body: JSON.stringify({ domain: d.name, action: "receive" }) });
+      flash(`Receiving is on for ${d.name}. Change its MX and SPF records now.`);
+      reload();
+    } catch (e) {
+      flash((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <>
+      <p className="m-0 rounded-[10px] bg-orange-soft px-3.5 py-2.5 text-[13.5px] leading-relaxed text-orange-text">
+        <b>Don&apos;t change the MX record of {d.name} yet.</b> MailTide refuses its email until you turn on receiving. First create every address people write to, under <a href="/admin/mailboxes">Mailboxes</a>. Then turn on receiving, and change the MX and SPF.
+      </p>
+      <div className="flex flex-wrap items-center gap-3 text-sm">
+        <span>
+          Mailboxes ready: <b>{d.mailboxes}</b>
+        </span>
+        <button className={btnP} disabled={busy || d.mailboxes === 0} onClick={turnOn}>
+          {busy ? "Turning on..." : "Turn on receiving"}
+        </button>
+        {d.mailboxes === 0 && <span className="text-muted">Create a mailbox first.</span>}
+      </div>
+      <b className="text-[13.5px] font-semibold">You can add these records already</b>
+      <Records checks={splitRecords(d.checks).early} />
     </>
   );
 }
@@ -1229,9 +1270,10 @@ function ConnectDomain({ onClose, onDone, flash }: { onClose: () => void; onDone
   const [record, setRecord] = useState<{ type: string; name: string; value: string } | null>(null);
   const [checks, setChecks] = useState<Check[]>([]);
   const [live, setLive] = useState(false);
+  const [receiving, setReceiving] = useState(false);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const steps = ["Enter domain", "Prove it is yours", "Add DNS records", "Go live"];
+  const steps = ["Enter domain", "Prove it is yours", "Mailboxes and switch", "Live"];
   async function start() {
     setBusy(true);
     setError("");
@@ -1250,10 +1292,11 @@ function ConnectDomain({ onClose, onDone, flash }: { onClose: () => void; onDone
     setBusy(true);
     setError("");
     try {
-      const r = await api<{ verified: boolean; checks?: Check[]; live?: boolean }>("/api/admin/domains", { method: "POST", body: JSON.stringify({ domain, action: "verify" }) });
+      const r = await api<{ verified: boolean; checks?: Check[]; live?: boolean; receiving?: boolean }>("/api/admin/domains", { method: "POST", body: JSON.stringify({ domain, action: "verify" }) });
       if (!r.verified) return flash("The TXT record is not found yet. DNS changes can take up to an hour.");
       setChecks(r.checks || []);
       setLive(!!r.live);
+      setReceiving(!!r.receiving);
       setStep(r.live ? 3 : 2);
       onDone();
     } catch (e) {
@@ -1292,7 +1335,7 @@ function ConnectDomain({ onClose, onDone, flash }: { onClose: () => void; onDone
               {busy ? "Checking..." : "Continue"}
             </button>
           </>
-        ) : step === 3 ? (
+        ) : step === 3 || (step === 2 && !receiving) ? (
           <button onClick={onClose} className={btnP}>
             Done
           </button>
@@ -1361,9 +1404,11 @@ function ConnectDomain({ onClose, onDone, flash }: { onClose: () => void; onDone
         <>
           {step === 2 ? (
             <div>
-              <b className="text-[15px] font-semibold">Add these records at your DNS provider for {domain}</b>
+              <b className="text-[15px] font-semibold">{receiving ? `Add these records at your DNS provider for ${domain}` : `${domain} is yours. Don't change its MX record yet`}</b>
               <p className="m-0 mt-1 text-[13px] text-muted">
-                {domain} is proved and added to your organization. Mail starts arriving in MailTide once MX and SPF are in place. Sentire finishes the sending setup.
+                {receiving
+                  ? "Email starts arriving in MailTide once MX and SPF are in place."
+                  : "It is added to your organization and its email keeps working as today. Create its mailboxes under Mailboxes first. Then open the domain here, under Domains, and turn on receiving before you change the MX. You can add the records below already."}
               </p>
             </div>
           ) : (
@@ -1371,7 +1416,7 @@ function ConnectDomain({ onClose, onDone, flash }: { onClose: () => void; onDone
               <b>{domain} is live.</b> {live ? "Mail for this domain now arrives in MailTide. Create mailboxes for it under Mailboxes." : ""}
             </p>
           )}
-          <Records checks={checks} />
+          <Records checks={step === 2 && !receiving ? splitRecords(checks).early : checks} />
         </>
       )}
     </Modal>

@@ -53,7 +53,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
           <Brand tagline="Sentire's native mail" />
         </div>
         {note && <div className="w-full max-w-[400px] rounded-[10px] border border-line bg-white px-3.5 py-2.5 text-[13px] text-ink-soft">{note}</div>}
-        <LoginForm expired={expired === "1"} hint={config.domainHint} email={email && known.some((a) => a.email.toLowerCase() === email.toLowerCase()) ? email : undefined} picker={known.length > 0} adding={!!add && known.some((a) => a.signedIn)} />
+        <LoginForm expired={expired === "1"} hint={config.domainHint} email={email && known.some((a) => a.email.toLowerCase() === email.toLowerCase()) ? email : undefined} prefill={add && email && /^[^\s@]{1,64}@[^\s@]{1,190}$/.test(email) ? email : undefined} picker={known.length > 0} adding={!!add && known.some((a) => a.signedIn)} />
         {signupOpen() && (
           <a href="/signup" className="text-[13.5px]">
             No mailbox yet? Create a free one

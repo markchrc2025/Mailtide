@@ -17,5 +17,5 @@ export function sessionSecret(): string {
 }
 
 /** The build shown in the app and in /api/health (raise it with each release). */
-export const BUILD = "0.12.0";
+export const BUILD = "0.12.1";
 

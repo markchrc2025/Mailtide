@@ -20,3 +20,18 @@ export function domainShapeProblem(domain: string, shared: string[], sentire: st
 }
 
 export const verifyValue = (token: string) => `mailtide-verify=${token}`;
+
+/**
+ * Which DNS records are safe to add early, and which move the domain's email (MTD-142).
+ * MX, SPF and autodiscover belong to the switch: adding them early would send mail, or the
+ * domain's own phones and Outlook, to MailTide before it is ready.
+ */
+export function splitRecords<T extends { type: string }>(checks: T[]): { early: T[]; atSwitch: T[] } {
+  const sw = (c: T) => c.type === "MX" || c.type === "TXT (SPF)" || c.type === "CNAME";
+  return { early: checks.filter((c) => !sw(c)), atSwitch: checks.filter(sw) };
+}
+
+/** Why a domain cannot start receiving yet, or null. The mail server refuses mail to addresses it does not have. */
+export function receiveProblem(domain: string, mailboxes: number): string | null {
+  return mailboxes > 0 ? null : `Create at least one mailbox on ${domain} first. Email to an address that does not exist is returned to the sender.`;
+}

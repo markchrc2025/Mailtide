@@ -6,7 +6,7 @@ import { checkDomain } from "@/lib/dnscheck";
 import { adminFail } from "@/lib/adminhttp";
 import { q } from "@/lib/db";
 import { verifyValue } from "@/lib/domainrules";
-import { attachDomain, dnsStatus, domainProblem, normDomain, startClaim, verifyClaim, type Claim } from "@/lib/connect";
+import { attachDomain, dnsStatus, domainMailboxes, domainProblem, normDomain, pauseReceiving, startClaim, startReceiving, verifyClaim, type Claim } from "@/lib/connect";
 
 export const dynamic = "force-dynamic";
 
@@ -18,7 +18,7 @@ export const GET = adminRoute(async ({ org, user }, req: Request) => {
       // Only the organization's own domains; checking also switches a domain live once MX and SPF point here.
       if (!org.domains.includes(one.toLowerCase())) return fail("That domain is not in your organization.", 403);
       const s = await dnsStatus(one.toLowerCase(), org.id, user.email);
-      return json({ domain: one, checks: s.checks, ok: s.ok, live: s.live });
+      return json({ domain: one, checks: s.checks, ok: s.ok, live: s.live, receiving: s.receiving });
     }
     const all = (await mailcow.domains()).filter((d) => org.domains.includes(d.domain_name));
     const domains = await Promise.all(
@@ -33,7 +33,7 @@ export const GET = adminRoute(async ({ org, user }, req: Request) => {
   }
 });
 
-const Body = z.object({ domain: z.string().trim().min(3).max(253), action: z.enum(["start", "verify"]).default("start") });
+const Body = z.object({ domain: z.string().trim().min(3).max(253), action: z.enum(["start", "verify", "receive", "pause"]).default("start") });
 
 /**
  * Adds a domain to the organization (plan O3): first a TXT record proves the organization controls it,
@@ -44,6 +44,13 @@ export const POST = adminRoute(async ({ user, org }, req: Request) => {
   if (!p.success) return fail("Type a domain like yourcompany.com");
   const domain = normDomain(p.data.domain);
   try {
+    if (p.data.action === "receive" || p.data.action === "pause") {
+      // Before the MX change: the mail server starts taking the domain's mail (MTD-142).
+      if (!org.domains.includes(domain)) return fail("That domain is not in your organization.", 403);
+      const problem = await (p.data.action === "receive" ? startReceiving : pauseReceiving)(domain, org.id, user.email);
+      if (problem) return fail(problem, 409);
+      return json({ ok: true, domain });
+    }
     if (p.data.action === "start") {
       const problem = await domainProblem(domain);
       if (problem) return fail(problem, 409);
@@ -61,7 +68,7 @@ export const POST = adminRoute(async ({ user, org }, req: Request) => {
       await q("update domain_claims set completed_at = now() where domain = $1 and claimant = $2", [domain, user.email.toLowerCase()]);
     }
     const s = await dnsStatus(domain, org.id, user.email);
-    return json({ domain, verified: true, checks: s.checks, live: s.live });
+    return json({ domain, verified: true, checks: s.checks, live: s.live, receiving: s.receiving, mailboxes: (await domainMailboxes(domain)).length });
   } catch (e) {
     return adminFail(e);
   }

@@ -2,14 +2,16 @@
 // to prove it wins. A personal account that proves a domain creates an organization and becomes its
 // Org Owner (through its first mailbox on that domain). An organization's admin can prove another
 // domain for their own organization the same way. Nothing is added to the mail server until the
-// domain is proved, and the mail server takes mail for it only once its MX points here.
+// domain is proved. The mail server takes mail for it only after the person turns receiving on, which
+// needs a mailbox first and comes BEFORE the MX change (MTD-142): a domain that is off refuses every
+// email and every sign-in, so changing the MX first would return mail to its senders.
 import { randomBytes } from "node:crypto";
 import { promises as dns } from "node:dns";
 import { hasDb, q } from "./db";
 import { mailcow } from "./mailcow";
 import { checkDomain } from "./dnscheck";
 import { audit, forgetOrgs, isSharedDomain, SENTIRE_DOMAINS, SHARED_DOMAINS } from "./org";
-import { domainShapeProblem, verifyValue } from "./domainrules";
+import { domainShapeProblem, receiveProblem, verifyValue } from "./domainrules";
 
 export type Claim = {
   domain: string;
@@ -103,7 +105,7 @@ export async function attachDomain(domain: string, orgId: string, orgName: strin
   await q(
     `insert into org_domains (domain, org_id, state, verified_at, created_by) values ($1, $2, 'verified', now(), $3)
      on conflict (domain) do update set org_id = excluded.org_id, state = 'verified', verified_at = now(), live_at = null,
-       released_at = null, created_by = excluded.created_by, created_at = now()
+       receiving_at = null, released_at = null, created_by = excluded.created_by, created_at = now()
      where org_domains.released_at is not null`,
     [domain, orgId, actor],
   );
@@ -132,6 +134,40 @@ export async function createOrganization(c: Claim, name: string, grant: Grant | 
   return id;
 }
 
+/** The mailboxes a domain has on the mail server. */
+export async function domainMailboxes(domain: string): Promise<{ address: string; name: string }[]> {
+  return (await mailcow.mailboxes(domain)).filter((m) => m.domain === domain || m.username.endsWith(`@${domain}`)).map((m) => ({ address: m.username, name: m.name }));
+}
+
+/** Whether the mail server takes mail for the domain now. */
+export async function isReceiving(domain: string): Promise<boolean> {
+  const d = (await mailcow.domains()).find((x) => x.domain_name === domain);
+  return !!d && String(d.active) === "1";
+}
+
+/** Turns receiving on before the MX change. Returns why not, or null. */
+export async function startReceiving(domain: string, orgId: string, actor: string): Promise<string | null> {
+  const problem = receiveProblem(domain, (await domainMailboxes(domain)).length);
+  if (problem) return problem;
+  if (await isReceiving(domain)) return null;
+  await mailcow.editDomain(domain, { active: "1" });
+  await q("update org_domains set receiving_at = now() where domain = $1 and org_id = $2", [domain, orgId]);
+  await audit(orgId, actor, "Domains", `Turned on receiving for ${domain}; ready for its MX change`);
+  return null;
+}
+
+/** Turns receiving off again when the switch is put off. Refused once the domain is live or its MX points here. */
+export async function pauseReceiving(domain: string, orgId: string, actor: string): Promise<string | null> {
+  const row = (await q<{ state: string }>("select state from org_domains where domain = $1 and org_id = $2", [domain, orgId]))[0];
+  if (!row) return "That domain is not in your organization.";
+  const mx = (await checkDomain(domain)).checks.find((x) => x.type === "MX")?.status === "found";
+  if (row.state === "live" || mx) return `${domain} already sends its email to MailTide. Change its MX back to your old provider first.`;
+  await mailcow.editDomain(domain, { active: "0" });
+  await q("update org_domains set receiving_at = null where domain = $1 and org_id = $2", [domain, orgId]);
+  await audit(orgId, actor, "Domains", `Turned off receiving for ${domain}; the switch is put off`);
+  return null;
+}
+
 /** DNS check; when MX and SPF point here the domain goes live and the mail server starts taking its mail. */
 export async function dnsStatus(domain: string, orgId: string, actor: string) {
   const dk = await mailcow.dkim(domain).catch(() => ({}) as { dkim_selector?: string; dkim_txt?: string });
@@ -148,7 +184,7 @@ export async function dnsStatus(domain: string, orgId: string, actor: string) {
     await audit(orgId, actor, "Domains", `${domain} is live (MX and SPF OK)`);
     live = true;
   }
-  return { ...res, live };
+  return { ...res, live, receiving: live || (await isReceiving(domain)) };
 }
 
 export { isSharedDomain };

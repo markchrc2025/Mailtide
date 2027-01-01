@@ -159,6 +159,8 @@ create table if not exists org_domains (
 create index if not exists org_domains_org on org_domains (org_id);
 alter table organizations add column if not exists closing_at timestamptz;
 alter table organizations add column if not exists release_after timestamptz;
+-- MTD-142: the mail server takes the domain's mail from here on, set before its MX changes.
+alter table org_domains add column if not exists receiving_at timestamptz;
 -- O5 (1 Dec 2026): link to Sentire Cloud. Off until CLOUD_EVENT_SECRET is set.
 alter table organizations add column if not exists cloud_state text;
 alter table organizations add column if not exists cloud_version integer;

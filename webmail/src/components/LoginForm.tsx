@@ -2,8 +2,8 @@
 import { useState } from "react";
 import { api } from "@/lib/client";
 
-export default function LoginForm({ expired, hint, email: known, picker, adding }: { expired: boolean; hint: string; email?: string; picker?: boolean; adding?: boolean }) {
-  const [email, setEmail] = useState(known ?? "");
+export default function LoginForm({ expired, hint, email: known, prefill, picker, adding }: { expired: boolean; hint: string; email?: string; prefill?: string; picker?: boolean; adding?: boolean }) {
+  const [email, setEmail] = useState(known ?? prefill ?? "");
   const [password, setPassword] = useState("");
   const [remember, setRemember] = useState(true);
   const [busy, setBusy] = useState(false);
